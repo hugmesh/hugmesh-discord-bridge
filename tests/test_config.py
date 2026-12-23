@@ -2,8 +2,7 @@ import os, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from hugmesh_discord_bridge import config
 
-BASE = {"BRIDGE_DISCORD_TOKEN": "t", "BRIDGE_MATRIX_HOMESERVER": "http://hs:8008/", "BRIDGE_MATRIX_AS_TOKEN": "a",
-        "BRIDGE_MATRIX_HS_TOKEN": "h", "BRIDGE_MATRIX_BOT_USER": "@bridge:example.org"}
+BASE = {"BRIDGE_DISCORD_TOKEN": "t", "BRIDGE_MATRIX_HOMESERVER": "http://hs:8008/", "BRIDGE_MATRIX_AS_TOKEN": "a"}
 
 
 class T(unittest.TestCase):
@@ -18,7 +17,7 @@ class T(unittest.TestCase):
                           ({"BRIDGE_MATRIX_HOMESERVER": "ftp://x"}, "MATRIX_HOMESERVER"),
                           ({"BRIDGE_LINKS": "nope"}, "LINKS"),
                           ({"BRIDGE_LINKS": "123456789012345678=!a:b,123456789012345678=!c:d"}, "twice"),
-                          ({"BRIDGE_PORT": "0"}, "PORT"), ({"BRIDGE_MATRIX_BOT_USER": "bridge"}, "MATRIX_BOT_USER"), ({"BRIDGE_MATRIX_HS_TOKEN": ""}, "MATRIX_HS_TOKEN")]:
+                          ({"BRIDGE_PORT": "0"}, "PORT")]:
             with self.assertRaises(config.ConfigError, msg=name) as c:
                 config.load({**BASE, **bad})
             self.assertIn(name, str(c.exception))
