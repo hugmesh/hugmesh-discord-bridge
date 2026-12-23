@@ -10,9 +10,14 @@ Image: `ghcr.io/hugmesh/hugmesh-discord-bridge` (amd64, arm64; signed and attest
 
 ## Status
 
-Early. Done: settings validation (fails closed), the message formats with their tests, the image and
-its release pipeline. **Not done yet:** the relaying itself (Discord gateway to Matrix appservice and
-back), user ghosts, and the admin side. Tracked in hugmesh/hugmesh-generator#1669.
+Early. Done: settings validation (fails closed), message formats, the relay (Discord to Matrix as the
+bridge's appservice user, Matrix to Discord from appservice transactions, no echo of its own messages,
+replayed transactions ignored, `@everyone` defanged), the image and its release pipeline, all with unit
+tests. **Not live-tested** against a real Discord server and homeserver yet. **Not done:** per-user
+Matrix ghosts (messages are posted by the bridge user, with the speaker named in the text), edits and
+replies, and the admin side. Tracked in hugmesh/hugmesh-generator#1669.
+
+Register it with the homeserver: `python3 scripts/registration.py <bridge url> <bot localpart> <as_token> <hs_token>`.
 
 ## Who may bridge a server
 
@@ -28,9 +33,12 @@ Secrets also read from `<NAME>_FILE`.
 | `BRIDGE_DISCORD_TOKEN` | the bot token (required) |
 | `BRIDGE_MATRIX_HOMESERVER` | homeserver URL (required) |
 | `BRIDGE_MATRIX_AS_TOKEN` | the Matrix appservice token (required) |
+| `BRIDGE_MATRIX_HS_TOKEN` | the token the homeserver presents to the bridge (required) |
+| `BRIDGE_MATRIX_BOT_USER` | the bridge's Matrix user, `@name:server` (required) |
 | `BRIDGE_LINKS` | comma-separated `<discord channel id>=<!matrix room id>` |
 | `BRIDGE_PORT` | health port, default 8080 (`/healthz`) |
 
 The bot needs the Message Content intent. Matrix users can never ping `@everyone`/`@here` on Discord.
 
+    python3 -m unittest discover -s tests
     python3 -m unittest discover -s tests
