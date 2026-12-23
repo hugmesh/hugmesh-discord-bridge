@@ -1,0 +1,42 @@
+# Pull-request build of hugmesh-discord-bridge: unit tests, then the image built natively on
+# amd64 and arm64 and checked to refuse bad settings. Pushes NOTHING.
+name: Discord bridge image (PR build)
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: build and test (no push, ${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: linux/amd64, runner: ubuntu-latest, machine: x86_64}
+          - {platform: linux/arm64, runner: ubuntu-24.04-arm, machine: aarch64}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the runner architecture
+        run: '[ "$(uname -m)" = "${{ matrix.machine }}" ]'
+      - name: Unit tests and release-channel tests
+        run: |
+          python3 -m unittest discover -s tests
+          bash scripts/test-release-channel.sh
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          push: false
+          load: true
+          tags: hugmesh-discord-bridge:pr
+      - name: The image refuses to start without settings
+        run: |
+          if docker run --rm hugmesh-discord-bridge:pr >/tmp/out 2>&1; then echo "::error::started without settings"; exit 1; fi
+          grep -q BRIDGE_DISCORD_TOKEN /tmp/out
