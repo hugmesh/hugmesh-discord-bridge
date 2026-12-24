@@ -6,6 +6,8 @@ import uuid
 
 from . import config
 from .bridge import Bridge
+from .links import LinkStore
+from .admin import AdminApi
 
 
 class Names:
@@ -48,7 +50,8 @@ async def run(s):
             return
         await ch.send(text, allowed_mentions=discord.AllowedMentions.none())
 
-    bridge = Bridge(s, send_matrix, send_discord, Names(client))
+    links = LinkStore(s.links, s.state_file or None)
+    bridge = Bridge(s, send_matrix, send_discord, Names(client), links)
 
     @client.event
     async def on_ready():
@@ -76,8 +79,9 @@ async def run(s):
             return web.json_response({"errcode": "M_FORBIDDEN"}, status=403)
         return web.json_response({"errcode": "M_NOT_FOUND"}, status=404)
 
+    api = AdminApi(s.admin_token, links, lambda: client.guilds)
     app = web.Application()
-    app.add_routes([web.get("/healthz", lambda r: web.Response(text="ok")),
+    app.add_routes(api.routes(web) + [web.get("/healthz", lambda r: web.Response(text="ok")),
                     web.put("/_matrix/app/v1/transactions/{txn}", txn),
                     web.get("/_matrix/app/v1/users/{u}", not_ours),
                     web.get("/_matrix/app/v1/rooms/{r}", not_ours)])

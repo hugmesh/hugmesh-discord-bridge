@@ -36,9 +36,26 @@ Secrets also read from `<NAME>_FILE`.
 | `BRIDGE_MATRIX_HS_TOKEN` | the token the homeserver presents to the bridge (required) |
 | `BRIDGE_MATRIX_BOT_USER` | the bridge's Matrix user, `@name:server` (required) |
 | `BRIDGE_LINKS` | comma-separated `<discord channel id>=<!matrix room id>` |
+| `BRIDGE_ADMIN_TOKEN` | turns on the admin API (24+ characters); without it the API answers 403 to everyone |
+| `BRIDGE_STATE_FILE` | where links added through the API are kept (survive a restart); links from `BRIDGE_LINKS` are pinned and cannot be removed through the API |
 | `BRIDGE_PORT` | health port, default 8080 (`/healthz`) |
 
 The bot needs the Message Content intent. Matrix users can never ping `@everyone`/`@here` on Discord.
 
     python3 -m unittest discover -s tests
     python3 -m unittest discover -s tests
+
+## Managing bridges at run time
+
+With `BRIDGE_ADMIN_TOKEN` set, the bridge serves a small API on its port, for the moderator page's backend (send
+`Authorization: Bearer <token>`):
+
+| call | what it does |
+| --- | --- |
+| `GET /admin/v1/servers` | the Discord servers the bot is in, with their text channels |
+| `GET /admin/v1/links` | every bridge: channel, server, Matrix room, and whether it is pinned |
+| `POST /admin/v1/links` `{discord_channel_id, matrix_room_id}` | add a bridge. 422 when the bot cannot see the channel, 409 when either side is already bridged |
+| `DELETE /admin/v1/links/{discord_channel_id}` | remove a bridge (not a pinned one) |
+
+One channel bridges to one room and the other way round, so a message never fans out or loops. Several servers and
+several channels per server can each have their own bridge.
