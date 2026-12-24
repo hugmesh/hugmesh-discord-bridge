@@ -3,23 +3,23 @@ so it is tested without Discord or a homeserver."""
 import hmac
 
 from . import relay
-from .links import LinkStore
 
 
 class Bridge:
-    def __init__(self, settings, send_matrix, send_discord, names, links=None):
+    def __init__(self, settings, send_matrix, send_discord, names):
         """send_matrix(room_id, event_dict) / send_discord(channel_id, text) are coroutines;
         names.matrix_display(mxid) / names.discord_context(channel_id) -> (channel, server)."""
         self.s = settings
         self.send_matrix = send_matrix
         self.send_discord = send_discord
         self.names = names
-        self.links = links if links is not None else LinkStore(settings.links)
+        self._by_channel = {l.discord_channel_id: l for l in settings.links}
+        self._by_room = {l.matrix_room_id: l for l in settings.links}
         self._seen = set()
 
     # --- Discord -> Matrix -------------------------------------------------
     async def on_discord_message(self, channel_id, author_name, author_is_bot, text, attachments=()):
-        link = self.links.by_channel(channel_id)
+        link = self._by_channel.get(channel_id)
         if link is None or author_is_bot:      # unlinked channel, or a bot (incl. ourselves): never relayed
             return False
         channel, server = self.names.discord_context(channel_id)
@@ -44,7 +44,7 @@ class Bridge:
         for ev in events:
             if ev.get("type") != "m.room.message" or ev.get("sender") == self.s.matrix_bot_user:
                 continue
-            link = self.links.by_room(ev.get("room_id"))
+            link = self._by_room.get(ev.get("room_id"))
             c = ev.get("content") or {}
             if link is None or c.get("msgtype") not in ("m.text", "m.notice", "m.emote"):
                 continue

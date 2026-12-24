@@ -41,8 +41,6 @@ class Settings:
     matrix_bot_user: str
     links: tuple
     listen_port: int
-    admin_token: str = ""
-    state_file: str = ""
 
 
 def load(env=None):
@@ -67,7 +65,4 @@ def load(env=None):
     port = _get(env, "PORT") or "8080"
     if not port.isdigit() or not 0 < int(port) < 65536:
         raise ConfigError(f"{PFX}PORT must be 1-65535, got {port!r}")
-    admin = _get(env, "ADMIN_TOKEN")
-    if admin and len(admin) < 24:
-        raise ConfigError(f"{PFX}ADMIN_TOKEN must be at least 24 characters")
-    return Settings(token, hs, as_token, hs_token, bot, tuple(links), int(port), admin, _get(env, "STATE_FILE"))
+    return Settings(token, hs, as_token, hs_token, bot, tuple(links), int(port))
