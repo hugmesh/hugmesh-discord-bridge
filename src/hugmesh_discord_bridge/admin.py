@@ -1,6 +1,6 @@
 """The bridge's admin API, for the BFF behind the moderator page. Off unless BRIDGE_ADMIN_TOKEN is set; every
 call needs `Authorization: Bearer <that token>`. It lists the servers (guilds) the bot is in with their text
-channels, gives the link that adds the bot to a Discord server, and adds or removes channel <-> room links. It
+channels and the link that adds the bot to another server, and adds or removes channel <-> room links. It
 never returns a secret."""
 import hmac
 
@@ -52,15 +52,8 @@ class AdminApi:
             if not self.ok(req):
                 return deny()
             return web.json_response({"servers": [{"id": str(g.id), "name": g.name, "channels": _text_channels(g)}
-                                                  for g in self.guilds()]})
-
-        async def invite(req):
-            if not self.ok(req):
-                return deny()
-            url = invite_url(self.application_id())
-            if url is None:
-                return web.json_response({"error": "the bot has not signed in to Discord yet"}, status=503)
-            return web.json_response({"invite_url": url})
+                                                  for g in self.guilds()],
+                                      "invite_url": invite_url(self.application_id())})
 
         async def listing(req):
             return web.json_response({"links": self.view()}) if self.ok(req) else deny()
@@ -92,6 +85,5 @@ class AdminApi:
                 return web.json_response({"error": str(e)}, status=404 if "no such" in str(e) else 400)
             return web.json_response({"links": self.view()})
 
-        return [web.get("/admin/v1/servers", guilds), web.get("/admin/v1/invite", invite),
-                web.get("/admin/v1/links", listing),
+        return [web.get("/admin/v1/servers", guilds), web.get("/admin/v1/links", listing),
                 web.post("/admin/v1/links", add), web.delete("/admin/v1/links/{cid}", remove)]

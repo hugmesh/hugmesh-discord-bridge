@@ -61,16 +61,16 @@ def call(routes, method, path, req):
 class InviteTest(unittest.TestCase):
     def test_invite_link_asks_only_for_what_the_bot_needs(self):
         _, r = api(app_id=987654321098765432)
-        res = call(r, "GET", "/admin/v1/invite", Req())
+        res = call(r, "GET", "/admin/v1/servers", Req())
         self.assertEqual(res.status, 200)
         self.assertEqual(res.body["invite_url"], "https://discord.com/oauth2/authorize?client_id=987654321098765432"
                                                  "&scope=bot&permissions=68608")
 
     def test_no_invite_before_the_bot_has_signed_in(self):
         _, r = api(app_id=None)
-        res = call(r, "GET", "/admin/v1/invite", Req())
-        self.assertEqual(res.status, 503)
-        self.assertNotIn("invite_url", res.body)
+        res = call(r, "GET", "/admin/v1/servers", Req())
+        self.assertEqual(res.status, 200)
+        self.assertIsNone(res.body["invite_url"])
 
     def test_permissions_are_view_send_and_history_only(self):
         self.assertEqual(admin.INVITE_PERMISSIONS, 1024 | 2048 | 65536)
@@ -88,7 +88,7 @@ class AuthTest(unittest.TestCase):
     def test_no_admin_token_means_closed(self):
         a = admin.AdminApi("", LinkStore(), lambda: [], lambda: 1)
         r = {(m, p): h for m, p, h in a.routes(Web)}
-        self.assertEqual(call(r, "GET", "/admin/v1/invite", Req(token="")).status, 403)
+        self.assertEqual(call(r, "GET", "/admin/v1/servers", Req(token="")).status, 403)
 
 
 class LinksTest(unittest.TestCase):
