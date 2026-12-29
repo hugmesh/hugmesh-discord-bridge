@@ -53,6 +53,7 @@ With `BRIDGE_ADMIN_TOKEN` set, the bridge serves a small API on its port, for th
 | call | what it does |
 | --- | --- |
 | `GET /admin/v1/servers` | the Discord servers the bot is in, with their text channels |
+| `GET /admin/v1/invite` | `{invite_url}`: Discord's page for adding the bot to a server (View Channels, Send Messages, Read Message History only). 503 until the bot has signed in |
 | `GET /admin/v1/links` | every bridge: channel, server, Matrix room, and whether it is pinned |
 | `POST /admin/v1/links` `{discord_channel_id, matrix_room_id}` | add a bridge. 422 when the bot cannot see the channel, 409 when either side is already bridged |
 | `DELETE /admin/v1/links/{discord_channel_id}` | remove a bridge (not a pinned one) |

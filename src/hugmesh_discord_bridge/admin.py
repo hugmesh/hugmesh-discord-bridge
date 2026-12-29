@@ -1,11 +1,24 @@
 """The bridge's admin API, for the BFF behind the moderator page. Off unless BRIDGE_ADMIN_TOKEN is set; every
 call needs `Authorization: Bearer <that token>`. It lists the servers (guilds) the bot is in with their text
-channels, and adds or removes channel <-> room links. It never returns a secret."""
+channels, gives the link that adds the bot to a Discord server, and adds or removes channel <-> room links. It
+never returns a secret."""
 import hmac
 
 from .links import LinkError
 
 TEXT = ("text", "news")
+
+# What the bot needs in a server: View Channels (1 << 10), Send Messages (1 << 11), Read Message History (1 << 16).
+# Nothing more, so a server owner who adds it grants no moderation or admin power.
+INVITE_PERMISSIONS = (1 << 10) | (1 << 11) | (1 << 16)
+
+
+def invite_url(application_id):
+    """Discord's own page for adding this bot to a server the person manages, or None before the bot has signed in."""
+    if not application_id:
+        return None
+    return (f"https://discord.com/oauth2/authorize?client_id={int(application_id)}"
+            f"&scope=bot&permissions={INVITE_PERMISSIONS}")
 
 
 def _text_channels(guild):
@@ -14,8 +27,8 @@ def _text_channels(guild):
 
 
 class AdminApi:
-    def __init__(self, token, links, guilds):
-        self.token, self.links, self.guilds = token, links, guilds
+    def __init__(self, token, links, guilds, application_id=lambda: None):
+        self.token, self.links, self.guilds, self.application_id = token, links, guilds, application_id
 
     def ok(self, req):
         h = req.headers.get("Authorization", "")
@@ -40,6 +53,14 @@ class AdminApi:
                 return deny()
             return web.json_response({"servers": [{"id": str(g.id), "name": g.name, "channels": _text_channels(g)}
                                                   for g in self.guilds()]})
+
+        async def invite(req):
+            if not self.ok(req):
+                return deny()
+            url = invite_url(self.application_id())
+            if url is None:
+                return web.json_response({"error": "the bot has not signed in to Discord yet"}, status=503)
+            return web.json_response({"invite_url": url})
 
         async def listing(req):
             return web.json_response({"links": self.view()}) if self.ok(req) else deny()
@@ -71,5 +92,6 @@ class AdminApi:
                 return web.json_response({"error": str(e)}, status=404 if "no such" in str(e) else 400)
             return web.json_response({"links": self.view()})
 
-        return [web.get("/admin/v1/servers", guilds), web.get("/admin/v1/links", listing),
+        return [web.get("/admin/v1/servers", guilds), web.get("/admin/v1/invite", invite),
+                web.get("/admin/v1/links", listing),
                 web.post("/admin/v1/links", add), web.delete("/admin/v1/links/{cid}", remove)]

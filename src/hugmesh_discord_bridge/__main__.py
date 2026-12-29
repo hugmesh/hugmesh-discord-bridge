@@ -79,7 +79,7 @@ async def run(s):
             return web.json_response({"errcode": "M_FORBIDDEN"}, status=403)
         return web.json_response({"errcode": "M_NOT_FOUND"}, status=404)
 
-    api = AdminApi(s.admin_token, links, lambda: client.guilds)
+    api = AdminApi(s.admin_token, links, lambda: client.guilds, lambda: client.application_id)
     app = web.Application()
     app.add_routes(api.routes(web) + [web.get("/healthz", lambda r: web.Response(text="ok")),
                     web.put("/_matrix/app/v1/transactions/{txn}", txn),
