@@ -20,33 +20,12 @@ def discord_to_matrix(author, channel, server, text):
     return {"msgtype": "m.text", "body": body, "format": "org.matrix.custom.html", "formatted_body": fbody}
 
 
-def replacement(event_id, content):
-    """The Matrix edit that turns the event into this content."""
-    return {**content, "body": "* " + content["body"], "formatted_body": "* " + content["formatted_body"],
-            "m.new_content": content, "m.relates_to": {"rel_type": "m.replace", "event_id": event_id}}
-
-
-def without_quote(body):
-    """A reply's own words, without the quoted lines older Matrix apps put before them."""
-    lines = body.split("\n")
-    if not lines[0].startswith("> <"):
-        return body
-    while lines and lines[0].startswith(">"):
-        lines.pop(0)
-    return "\n".join(lines).lstrip("\n")
-
-
-def _plain(s):
-    """A name as Discord shows it, so nobody can style themselves out of the bold name."""
-    return re.sub(r"([\\*_~`|\[\]])", r"\\\1", s)
-
-
 def matrix_to_discord(sender, room, text):
     """A Matrix message as Discord content. @everyone/@here are defanged; callers must also send
     allowed_mentions=none, so a Matrix user can never ping a Discord server."""
     who, where = _clean(sender, 64) or "unknown", _clean(room, 64) or "Matrix"
-    head = f"**{_plain(who)}** (Matrix · {_plain(where)}): "
-    head, safe = (_MENTION.sub(lambda m: "@\u200b" + m.group(1), t) for t in (head, text))
+    head = f"**{who}** (Matrix · {where}): "
+    safe = _MENTION.sub(lambda m: "@\u200b" + m.group(1), text)
     room_left = DISCORD_LIMIT - len(head)
     if len(safe) > room_left:
         safe = safe[: room_left - 1] + "…"

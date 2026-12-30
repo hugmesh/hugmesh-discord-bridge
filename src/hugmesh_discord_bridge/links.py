@@ -10,7 +10,7 @@ import tempfile
 
 from .config import Link
 
-ROOM = re.compile(r"![^\s]+")   # "!id:server", or "!id" alone from room version 12 on
+ROOM = re.compile(r"![^\s:]+:[^\s]+")
 
 
 class LinkError(Exception):
@@ -47,8 +47,8 @@ class LinkStore:
     def add(self, channel_id, room_id):
         if not isinstance(channel_id, int) or not 10**14 <= channel_id < 10**26:
             raise LinkError("discord_channel_id must be a Discord channel id")
-        if not isinstance(room_id, str) or not ROOM.fullmatch(room_id) or len(room_id) > 255:
-            raise LinkError("matrix_room_id must look like !room:server (not #alias)")
+        if not isinstance(room_id, str) or not ROOM.fullmatch(room_id):
+            raise LinkError("matrix_room_id must look like !room:server")
         if self.by_channel(channel_id):
             raise LinkError("that Discord channel is already bridged")
         if self.by_room(room_id):

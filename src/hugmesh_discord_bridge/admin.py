@@ -27,9 +27,7 @@ def _text_channels(guild):
 
 
 class AdminApi:
-    def __init__(self, token, links, guilds, application_id=lambda: None, enter=None, room_state=None, bot_user=None):
-        """enter(room) is a coroutine that puts the bot in the room; room_state maps a room to how that went."""
-        self.enter, self.room_state, self.bot_user = enter, room_state if room_state is not None else {}, bot_user
+    def __init__(self, token, links, guilds, application_id=lambda: None):
         self.token, self.links, self.guilds, self.application_id = token, links, guilds, application_id
 
     def ok(self, req):
@@ -42,7 +40,6 @@ class AdminApi:
             for c in _text_channels(g):
                 names[int(c["id"])] = (c["name"], g.name)
         return [{"discord_channel_id": str(l.discord_channel_id), "matrix_room_id": l.matrix_room_id,
-                 "room_state": self.room_state.get(l.matrix_room_id), "bot_user": self.bot_user,
                  "pinned": self.links.is_pinned(l.discord_channel_id),
                  "channel": names.get(l.discord_channel_id, (None, None))[0],
                  "server": names.get(l.discord_channel_id, (None, None))[1]} for l in self.links.all()]
@@ -59,13 +56,7 @@ class AdminApi:
                                       "invite_url": invite_url(self.application_id())})
 
         async def listing(req):
-            if not self.ok(req):
-                return deny()
-            if self.enter:                     # a room that was not ready may be by now
-                for l in self.links.all():
-                    if self.room_state.get(l.matrix_room_id) != "ok":
-                        await self.enter(l.matrix_room_id)
-            return web.json_response({"links": self.view()})
+            return web.json_response({"links": self.view()}) if self.ok(req) else deny()
 
         async def add(req):
             if not self.ok(req):
@@ -83,8 +74,6 @@ class AdminApi:
                 self.links.add(cid, body.get("matrix_room_id"))
             except LinkError as e:
                 return web.json_response({"error": str(e)}, status=409 if "already" in str(e) else 400)
-            if self.enter:
-                await self.enter(body["matrix_room_id"])
             return web.json_response({"links": self.view()}, status=201)
 
         async def remove(req):
