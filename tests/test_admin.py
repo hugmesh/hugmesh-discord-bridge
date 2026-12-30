@@ -120,5 +120,51 @@ class LinksTest(unittest.TestCase):
         self.assertTrue(call(r, "GET", "/admin/v1/links", Req()).body["links"][0]["pinned"])
 
 
+class ServerMembers(unittest.TestCase):
+    MEMBER, SAY = ("GET", "/admin/v1/servers/{sid}/members/{uid}"), ("POST", "/admin/v1/messages")
+
+    def setUp(self):
+        self.said = []
+
+        async def is_member(guild, uid):
+            if uid == 502:
+                raise RuntimeError("discord is down")
+            return uid == 7
+
+        async def say(cid, text):
+            self.said.append((cid, text))
+            return None if text == "refused" else 1
+        g = Guild(1, "My Server", [Chan(CH, "general")])
+        a = admin.AdminApi(TOKEN, LinkStore(()), lambda: [g], is_member=is_member, say=say)
+        self.r = {(m, p): h for m, p, h in a.routes(Web)}
+
+    def member(self, sid, uid, token=TOKEN):
+        r = call(self.r, *self.MEMBER, Req(token, match={"sid": sid, "uid": uid}))
+        return r.status, r.body.get("member")
+
+    def test_says_who_is_a_member(self):
+        self.assertEqual(self.member("1", "7"), (200, True))
+        self.assertEqual(self.member("1", "8"), (200, False))
+
+    def test_never_says_yes_when_it_does_not_know(self):
+        self.assertEqual(self.member("2", "7"), (404, None))
+        self.assertEqual(self.member("1", "502"), (502, None))
+        self.assertEqual(self.member("1", "7x"), (400, None))
+        self.assertEqual(self.member("1", "7", token="wrong"), (403, None))
+
+    def post(self, body, token=TOKEN):
+        return call(self.r, *self.SAY, Req(token, body)).status
+
+    def test_posts_only_where_the_bot_is(self):
+        self.assertEqual(self.post({"discord_channel_id": str(CH), "text": " Join us "}), 201)
+        self.assertEqual(self.said, [(CH, "Join us")])
+        self.assertEqual(self.post({"discord_channel_id": "5", "text": "x"}), 422)
+        self.assertEqual(self.post({"discord_channel_id": str(CH), "text": "refused"}), 422)
+        for bad in ({"discord_channel_id": "x", "text": "x"}, {"discord_channel_id": str(CH), "text": " "},
+                    {"discord_channel_id": str(CH), "text": "x" * 2001}, {"discord_channel_id": str(CH)}, []):
+            self.assertEqual(self.post(bad), 400, bad)
+        self.assertEqual(self.post({"discord_channel_id": str(CH), "text": "x"}, token=None), 403)
+
+
 if __name__ == "__main__":
     unittest.main()
