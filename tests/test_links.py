@@ -54,11 +54,11 @@ class T(unittest.TestCase):
         s = config.load({"BRIDGE_DISCORD_TOKEN": "t", "BRIDGE_MATRIX_HOMESERVER": "http://hs", "BRIDGE_MATRIX_AS_TOKEN": "a",
                          "BRIDGE_MATRIX_HS_TOKEN": "h", "BRIDGE_MATRIX_BOT_USER": "@b:x.org"})
         sent = []
-        class M:
-            async def send(self, room, ev): sent.append(room); return "$e"
-        class D:
-            def context(self, c): return ("g", "S")
-        b = bridge.Bridge(s, M(), D())
+        async def sm(room, ev): sent.append(room)
+        async def sd(c, t): pass
+        class N:
+            def discord_context(self, c): return ("g", "S")
+        b = bridge.Bridge(s, sm, sd, N())
         self.assertFalse(asyncio.run(b.on_discord_message(A, "u", False, "hi")))
         b.links.add(A, "!a:x.org")
         self.assertTrue(asyncio.run(b.on_discord_message(A, "u", False, "hi")))

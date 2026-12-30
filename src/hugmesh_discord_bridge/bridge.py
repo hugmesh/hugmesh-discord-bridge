@@ -1,164 +1,60 @@
-"""The relay core: decides what to forward where. No network of its own: both sides are injected,
+"""The relay core: decides what to forward where. No network of its own: the two senders are injected,
 so it is tested without Discord or a homeserver."""
-import asyncio
-import collections
 import hmac
-import sys
 
 from . import relay
 from .links import LinkStore
-from .pairs import Pairs
-
-TEXT = ("m.text", "m.notice", "m.emote")
-FILES = {"m.image": "an image", "m.video": "a video", "m.audio": "a sound", "m.file": "a file"}
 
 
 class Bridge:
-    def __init__(self, settings, matrix, discord, links=None, pairs=None):
-        """matrix: send(room, content) -> event id, redact(room, event id), join(room) -> state, display(mxid),
-        room_name(room). discord: send(channel, text, reply_to) -> message id, edit(channel, id, text),
-        delete(channel, id), context(channel) -> (channel name, server name). All coroutines but context."""
+    def __init__(self, settings, send_matrix, send_discord, names, links=None):
+        """send_matrix(room_id, event_dict) / send_discord(channel_id, text) are coroutines;
+        names.matrix_display(mxid) / names.discord_context(channel_id) -> (channel, server)."""
         self.s = settings
-        self.matrix = matrix
-        self.discord = discord
+        self.send_matrix = send_matrix
+        self.send_discord = send_discord
+        self.names = names
         self.links = links if links is not None else LinkStore(settings.links)
-        self.pairs = pairs if pairs is not None else Pairs()
-        self.room_state = {}
-        self._seen = collections.OrderedDict()
-        self._locks = collections.defaultdict(asyncio.Lock)     # per channel: an edit waits for its message
+        self._seen = set()
 
-    # --- rooms ---------------------------------------------------------------
-    async def enter(self, room):
-        self.room_state[room] = await self.matrix.join(room)
-        return self.room_state[room]
-
-    async def enter_all(self):
-        for l in self.links.all():
-            await self.enter(l.matrix_room_id)
-
-    # --- Discord -> Matrix -----------------------------------------------------
-    def _body(self, channel_id, author, text, attachments):
-        body = "\n".join(filter(None, [text, *attachments]))
-        return relay.discord_to_matrix(author, *self.discord.context(channel_id), body) if body.strip() else None
-
-    async def on_discord_message(self, channel_id, author_name, author_is_bot, text, attachments=(), message_id=None,
-                                 reply_to=None):
+    # --- Discord -> Matrix -------------------------------------------------
+    async def on_discord_message(self, channel_id, author_name, author_is_bot, text, attachments=()):
         link = self.links.by_channel(channel_id)
         if link is None or author_is_bot:      # unlinked channel, or a bot (incl. ourselves): never relayed
             return False
-        content = self._body(channel_id, author_name, text, attachments)
-        if content is None:
+        channel, server = self.names.discord_context(channel_id)
+        body = text
+        if attachments:
+            body = (body + "\n" if body else "") + "\n".join(attachments)
+        if not body.strip():
             return False
-        async with self._locks[channel_id]:
-            twin = self.pairs.by_discord(channel_id, reply_to) if reply_to else None
-            if twin:
-                content["m.relates_to"] = {"m.in_reply_to": {"event_id": twin[0]}}
-            event_id = await self.matrix.send(link.matrix_room_id, content)
-            if event_id and message_id:
-                self.pairs.add(channel_id, message_id, link.matrix_room_id, event_id, "d")
-        return bool(event_id)
-
-    async def on_discord_edit(self, channel_id, message_id, author_name, text, attachments=()):
-        link = self.links.by_channel(channel_id)
-        if link is None:
-            return False
-        async with self._locks[channel_id]:
-            twin = self.pairs.by_discord(channel_id, message_id)
-            content = self._body(channel_id, author_name, text, attachments)
-            if not twin or twin[1] != "d" or content is None:
-                return False
-            return bool(await self.matrix.send(link.matrix_room_id, relay.replacement(twin[0], content)))
-
-    async def on_discord_delete(self, channel_id, message_ids):
-        link = self.links.by_channel(channel_id)
-        if link is None:
-            return 0
-        done = 0
-        async with self._locks[channel_id]:
-            for mid in message_ids:
-                twin = self.pairs.by_discord(channel_id, mid)
-                if twin and twin[1] == "d" and await self.matrix.redact(link.matrix_room_id, twin[0]):
-                    self.pairs.forget(mid)
-                    done += 1
-        return done
+        await self.send_matrix(link.matrix_room_id, relay.discord_to_matrix(author_name, channel, server, body))
+        return True
 
     # --- Matrix -> Discord (appservice transaction) -------------------------
     def authorised(self, presented_token):
-        return bool(presented_token) and hmac.compare_digest(presented_token.encode(), self.s.matrix_hs_token.encode())
+        return bool(presented_token) and hmac.compare_digest(presented_token, self.s.matrix_hs_token)
 
     async def on_matrix_transaction(self, txn_id, events):
-        """Returns how many events were relayed. A repeated transaction id is acknowledged, not replayed, and one
-        event that fails never holds up the others."""
+        """Returns how many events were relayed. A repeated transaction id is acknowledged, not replayed."""
         if txn_id in self._seen:
             return 0
-        self._seen[txn_id] = True
-        while len(self._seen) > 1000:
-            self._seen.popitem(last=False)
+        self._seen.add(txn_id)
         sent = 0
         for ev in events:
-            try:
-                sent += bool(await self._matrix_event(ev))
-            except Exception as e:
-                print(f"hugmesh-discord-bridge: a Matrix event was not relayed: {type(e).__name__}: {e}", file=sys.stderr)
+            if ev.get("type") != "m.room.message" or ev.get("sender") == self.s.matrix_bot_user:
+                continue
+            link = self.links.by_room(ev.get("room_id"))
+            c = ev.get("content") or {}
+            if link is None or c.get("msgtype") not in ("m.text", "m.notice", "m.emote"):
+                continue
+            body = c.get("body") or ""
+            if not body.strip():
+                continue
+            if c["msgtype"] == "m.emote":
+                body = "* " + body
+            sender = ev.get("sender", "")
+            await self.send_discord(link.discord_channel_id,
+                                    relay.matrix_to_discord(self.names.matrix_display(sender), self.names.matrix_room(link.matrix_room_id), body))
+            sent += 1
         return sent
-
-    async def _matrix_event(self, ev):
-        room, sender, kind, c = ev.get("room_id"), ev.get("sender", ""), ev.get("type"), ev.get("content") or {}
-        link = self.links.by_room(room)
-        if link is None:
-            return False
-        if kind == "m.room.member" and ev.get("state_key") == self.s.matrix_bot_user:
-            if c.get("membership") == "invite":
-                await self.enter(room)
-            elif c.get("membership") in ("leave", "ban"):
-                self.room_state[room] = "invite"
-            return False
-        if sender == self.s.matrix_bot_user:
-            return False
-        if kind == "m.room.encryption":
-            self.room_state[room] = "encrypted"
-            return False
-        channel = link.discord_channel_id
-        async with self._locks[channel]:
-            if kind == "m.room.redaction":
-                twin = self.pairs.by_event(room, ev.get("redacts") or c.get("redacts"))
-                if not twin or twin[1] != "m":
-                    return False
-                await self.discord.delete(channel, twin[0])
-                self.pairs.forget(twin[0])
-                return True
-            if kind != "m.room.message":
-                return False
-            rel = c.get("m.relates_to") or {}
-            if rel.get("rel_type") == "m.replace":
-                twin = self.pairs.by_event(room, rel.get("event_id"))
-                text = await self._text(room, sender, c.get("m.new_content") or {}, False)
-                # A homeserver accepts an "edit" of someone else's message, so whose it was is checked here.
-                if not twin or twin[1] != "m" or twin[2] != sender or text is None:
-                    return False
-                await self.discord.edit(channel, twin[0], text)
-                return True
-            reply = (rel.get("m.in_reply_to") or {}).get("event_id")
-            text = await self._text(room, sender, c, bool(reply))
-            if text is None:
-                return False
-            twin = self.pairs.by_event(room, reply) if reply else None
-            mid = await self.discord.send(channel, text, twin[0] if twin else None)
-            if mid and ev.get("event_id"):
-                self.pairs.add(channel, mid, room, ev["event_id"], "m", sender)
-            return bool(mid)
-
-    async def _text(self, room, sender, c, is_reply):
-        kind, body = c.get("msgtype"), c.get("body")
-        body = body if isinstance(body, str) else ""
-        if kind in FILES:
-            body = f"[sent {FILES[kind]}: {body or 'no name'}]"
-        elif kind not in TEXT:
-            return None
-        elif is_reply:
-            body = relay.without_quote(body)
-        if not body.strip():
-            return None
-        if kind == "m.emote":
-            body = "* " + body
-        return relay.matrix_to_discord(await self.matrix.display(sender), await self.matrix.room_name(room), body)

@@ -47,22 +47,18 @@ class Settings:
 
 def load(env=None):
     env = os.environ if env is None else env
-    token = _get(env, "DISCORD_TOKEN")
-    if token.startswith("REPLACE_WITH"):    # a mesh's placeholder until its operator has a bot
-        token = ""
-    if not token and _get(env, "IDLE_WITHOUT_TOKEN") != "true":
-        raise ConfigError(f"{PFX}DISCORD_TOKEN is required (or {PFX}DISCORD_TOKEN_FILE)")
+    token = _get(env, "DISCORD_TOKEN", True)
     hs = _get(env, "MATRIX_HOMESERVER", True).rstrip("/")
     if not re.match(r"^https?://[^\s/]+", hs):
         raise ConfigError(f"{PFX}MATRIX_HOMESERVER must be an http(s) URL, got {hs!r}")
     as_token = _get(env, "MATRIX_AS_TOKEN", True)
     hs_token = _get(env, "MATRIX_HS_TOKEN", True)
-    bot = _get(env, "MATRIX_BOT_USER")
-    if bot and not re.fullmatch(r"@[^\s:]+:[^\s]+", bot):
+    bot = _get(env, "MATRIX_BOT_USER", True)
+    if not re.fullmatch(r"@[^\s:]+:[^\s]+", bot):
         raise ConfigError(f"{PFX}MATRIX_BOT_USER must look like @name:server, got {bot!r}")
     links = []
     for item in filter(None, (s.strip() for s in _get(env, "LINKS").split(","))):
-        m = re.fullmatch(r"(\d{15,25})=(![^\s]+)", item)
+        m = re.fullmatch(r"(\d{15,25})=(![^\s:]+:[^\s]+)", item)
         if not m:
             raise ConfigError(f"{PFX}LINKS entry {item!r} must be <discord channel id>=<!matrix room id>")
         links.append(Link(int(m.group(1)), m.group(2)))
