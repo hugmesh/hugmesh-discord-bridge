@@ -58,7 +58,7 @@ def load(env=None):
         raise ConfigError(f"{PFX}MATRIX_BOT_USER must look like @name:server, got {bot!r}")
     links = []
     for item in filter(None, (s.strip() for s in _get(env, "LINKS").split(","))):
-        m = re.fullmatch(r"(\d{15,25})=(![^\s:]+:[^\s]+)", item)
+        m = re.fullmatch(r"(\d{15,25})=(![^\s]+)", item)
         if not m:
             raise ConfigError(f"{PFX}LINKS entry {item!r} must be <discord channel id>=<!matrix room id>")
         links.append(Link(int(m.group(1)), m.group(2)))

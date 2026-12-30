@@ -4,20 +4,26 @@ A Discord bot that relays one Discord channel to one Matrix room, so people on b
 Every relayed message says who spoke and where:
 
 - on Matrix: `[Discord · #general on My Server] usiia: hello`
-- on Discord: `**@magus:example.org** (Matrix · Lounge): hello`
+- on Discord: `**Alice (@alice:example.org)** (Matrix · Lounge): hello`
 
 Image: `ghcr.io/hugmesh/hugmesh-discord-bridge` (amd64, arm64; signed and attested).
 
 ## Status
 
-Early. Done: settings validation (fails closed), message formats, the relay (Discord to Matrix as the
-bridge's appservice user, Matrix to Discord from appservice transactions, no echo of its own messages,
-replayed transactions ignored, `@everyone` defanged), the image and its release pipeline, all with unit
-tests. **Not live-tested** against a real Discord server and homeserver yet. **Not done:** per-user
-Matrix ghosts (messages are posted by the bridge user, with the speaker named in the text), edits and
-replies, and the admin side. Tracked in hugmesh/hugmesh-generator#1669.
+Done: messages, edits, deletions and replies both ways; links to attachments sent on Discord; the bot
+entering bridged rooms; managing bridges at run time; the image and its release pipeline. CI runs the image
+against a real homeserver, with a stand-in for Discord. **Not live-tested** against Discord itself yet.
+
+What it does not do:
+
+- **Encrypted rooms:** the bot cannot read them, so nothing said there reaches Discord. The admin API says so.
+- **Files sent on Matrix** are named on Discord (`[sent an image: cat.png]`), not copied.
+- **Deleting for the other side:** deleting removes the copy of a message only from where the message was
+  written. A Matrix moderator cannot delete a Discord member's message, or the other way round.
+- **Matrix ghosts:** messages from Discord are posted by the bridge user, with the speaker named in the text.
 
 Register it with the homeserver: `python3 scripts/registration.py <bridge url> <bot localpart> <as_token> <hs_token>`.
+With tuwunel, put the output in a file in its `appservice_dir`.
 
 ## Who may bridge a server
 
@@ -37,13 +43,13 @@ Secrets also read from `<NAME>_FILE`.
 | `BRIDGE_MATRIX_BOT_USER` | the bridge's Matrix user, `@name:server` (required) |
 | `BRIDGE_LINKS` | comma-separated `<discord channel id>=<!matrix room id>` |
 | `BRIDGE_ADMIN_TOKEN` | turns on the admin API (24+ characters); without it the API answers 403 to everyone |
-| `BRIDGE_STATE_FILE` | where links added through the API are kept (survive a restart); links from `BRIDGE_LINKS` are pinned and cannot be removed through the API |
+| `BRIDGE_STATE_FILE` | where links added through the API are kept (survive a restart). `messages.db` beside it pairs message ids, never text, so edits and deletions still work after a restart; links from `BRIDGE_LINKS` are pinned and cannot be removed through the API |
 | `BRIDGE_PORT` | health port, default 8080 (`/healthz`) |
 
 The bot needs the Message Content intent. Matrix users can never ping `@everyone`/`@here` on Discord.
 
     python3 -m unittest discover -s tests
-    python3 -m unittest discover -s tests
+    tests/live/run.sh <image>      # needs docker; the image against a real homeserver
 
 ## Managing bridges at run time
 
@@ -53,7 +59,7 @@ With `BRIDGE_ADMIN_TOKEN` set, the bridge serves a small API on its port, for th
 | call | what it does |
 | --- | --- |
 | `GET /admin/v1/servers` | the Discord servers the bot is in, with their text channels, and `invite_url`: Discord's page for adding the bot to a server (View Channels, Send Messages, Read Message History only; `null` until the bot has signed in) |
-| `GET /admin/v1/links` | every bridge: channel, server, Matrix room, and whether it is pinned |
+| `GET /admin/v1/links` | every bridge: channel, server, Matrix room, whether it is pinned, `bot_user`, and `room_state`: `ok`, `invite` (invite `bot_user` to the room; it then enters by itself), `encrypted` or `unreachable` |
 | `POST /admin/v1/links` `{discord_channel_id, matrix_room_id}` | add a bridge. 422 when the bot cannot see the channel, 409 when either side is already bridged |
 | `DELETE /admin/v1/links/{discord_channel_id}` | remove a bridge (not a pinned one) |
 
