@@ -35,6 +35,15 @@ class T(unittest.TestCase):
         with self.assertRaises(config.ConfigError):
             config.load({**BASE, "BRIDGE_DISCORD_TOKEN_FILE": "/nonexistent"})
 
+    def test_idles_without_a_token_only_when_told_to(self):
+        for t in ("", "REPLACE_WITH_DISCORD_BOT_TOKEN"):
+            with self.assertRaises(config.ConfigError):
+                config.load({**BASE, "BRIDGE_DISCORD_TOKEN": t})
+            self.assertEqual(config.load({**BASE, "BRIDGE_DISCORD_TOKEN": t, "BRIDGE_IDLE_WITHOUT_TOKEN": "true"}).discord_token, "")
+
+    def test_own_name_may_be_left_to_the_homeserver(self):
+        self.assertEqual(config.load({**BASE, "BRIDGE_MATRIX_BOT_USER": ""}).matrix_bot_user, "")
+
 
 if __name__ == "__main__":
     unittest.main()

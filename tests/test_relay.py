@@ -16,8 +16,8 @@ class T(unittest.TestCase):
         self.assertNotIn("<b>x</b>", e["formatted_body"])
 
     def test_matrix_to_discord_names_who_and_where(self):
-        self.assertEqual(relay.matrix_to_discord("@magus:example.org", "Lounge", "hello"),
-                         "**@magus:example.org** (Matrix · Lounge): hello")
+        self.assertEqual(relay.matrix_to_discord("@alice:example.org", "Lounge", "hello"),
+                         "**@alice:example.org** (Matrix · Lounge): hello")
 
     def test_no_mass_pings(self):
         out = relay.matrix_to_discord("a", "r", "@everyone and @here")

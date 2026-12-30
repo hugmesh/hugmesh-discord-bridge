@@ -1,0 +1,82 @@
+"""The bridge's calls to the homeserver, made as its own appservice user."""
+import sys
+import time
+import urllib.parse
+import uuid
+
+NAME_TTL = 600
+
+
+def _q(s):
+    return urllib.parse.quote(s, safe="")
+
+
+class Matrix:
+    def __init__(self, http, settings):
+        self.http, self.s = http, settings
+        self._names = {}
+
+    async def call(self, method, path, body=None):
+        """(status, JSON object); status 0 when the homeserver cannot be reached."""
+        try:
+            async with self.http.request(method, f"{self.s.matrix_homeserver}/_matrix/client/v3{path}", json=body,
+                                         headers={"Authorization": f"Bearer {self.s.matrix_as_token}"},
+                                         params={"user_id": self.s.matrix_bot_user} if self.s.matrix_bot_user else {}) as r:
+                try:
+                    data = await r.json(content_type=None)
+                except ValueError:
+                    data = {}
+                return r.status, data if isinstance(data, dict) else {}
+        except Exception as e:                       # aiohttp's connection errors and time-outs
+            print(f"hugmesh-discord-bridge: homeserver not reached: {type(e).__name__}", file=sys.stderr)
+            return 0, {}
+
+    async def whoami(self):
+        """The bridge's own user id, as the homeserver knows it from the appservice token; None if it does not."""
+        status, data = await self.call("GET", "/account/whoami")
+        return data.get("user_id") if status == 200 else None
+
+    async def _put_event(self, what, path, body):
+        status, data = await self.call("PUT", f"{path}/{uuid.uuid4().hex}", body)
+        if status != 200:
+            print(f"hugmesh-discord-bridge: matrix {what} failed: HTTP {status} {data.get('errcode', '')}", file=sys.stderr)
+        return data.get("event_id") if status == 200 else None
+
+    async def send(self, room, content):
+        return await self._put_event("send", f"/rooms/{_q(room)}/send/m.room.message", content)
+
+    async def redact(self, room, event_id):
+        return await self._put_event("redact", f"/rooms/{_q(room)}/redact/{_q(event_id)}",
+                                     {"reason": "deleted on Discord"})
+
+    async def join(self, room):
+        """Enter the room (public, or already invited). Returns what a moderator needs to know:
+        "ok", "invite" (the bot has to be invited), "encrypted" (it cannot read this room) or "unreachable"."""
+        status, _ = await self.call("POST", f"/join/{_q(room)}", {})
+        if status == 0 or status >= 500:
+            return "unreachable"
+        if status != 200:
+            return "invite"
+        status, _ = await self.call("GET", f"/rooms/{_q(room)}/state/m.room.encryption")
+        return "encrypted" if status == 200 else "ok"
+
+    async def _name(self, key, path, field, fallback):
+        hit = self._names.get(key)
+        if hit and hit[0] > time.monotonic():
+            return hit[1]
+        status, data = await self.call("GET", path)
+        v = data.get(field)
+        name = v if status == 200 and isinstance(v, str) and v.strip() else fallback
+        if len(self._names) > 5000:
+            self._names.clear()
+        self._names[key] = (time.monotonic() + NAME_TTL, name)
+        return name
+
+    async def room_name(self, room):
+        return await self._name(room, f"/rooms/{_q(room)}/state/m.room.name", "name", "Matrix room")
+
+    async def display(self, mxid):
+        """The person's name with their full id, because a name alone can be anyone's."""
+        local = mxid[1:].split(":")[0]
+        name = await self._name(mxid, f"/profile/{_q(mxid)}/displayname", "displayname", local)
+        return mxid if name == local else f"{name[:40]} ({mxid})"
