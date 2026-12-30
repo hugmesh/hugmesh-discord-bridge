@@ -10,6 +10,14 @@ HS, ADMIN, CH = "http://tuwunel:8008", "a" * 32, 123456789012345678
 ids = itertools.count(10**17)
 
 
+class Guild(types.SimpleNamespace):
+    async def fetch_member(self, uid):
+        import discord
+        if uid == 502: raise RuntimeError("Discord is down")
+        if uid not in (7, 8): raise discord.NotFound(types.SimpleNamespace(status=404, reason="x"), "Unknown Member")
+        return types.SimpleNamespace(pending=uid == 8)
+
+
 class Partial:
     def __init__(self, ch, i): self.ch, self.i = ch, i
     async def edit(self, content, allowed_mentions): self.ch.log.append(("edit", self.i, content))
@@ -27,7 +35,7 @@ class Channel:
 class Client:
     application_id = 42
     def __init__(self):
-        g = types.SimpleNamespace(id=1, name="Test Server", channels=[]); self.ch = Channel(CH, g)
+        g = Guild(id=1, name="Test Server", channels=[]); self.ch = Channel(CH, g)
         g.channels.append(self.ch); self.guilds = [g]
     def is_ready(self): return True
     def get_channel(self, i): return self.ch if i == CH else None
@@ -117,6 +125,11 @@ async def main():
         rid = await room(preset="public_chat", initial_state=[{"type": "m.room.encryption", "state_key": "", "content": {"algorithm": "m.megolm.v1.aes-sha2"}}])
         st, d = await admin("POST", "/links", {"discord_channel_id": str(CH), "matrix_room_id": rid})
         assert d["links"][0]["room_state"] == "encrypted", d; print("ok   an encrypted room is reported")
+        st = [(await admin("GET", f"/servers/1/members/{u}")) for u in (7, 8, 9, 502)] + [await admin("GET", "/servers/2/members/7")]
+        assert [(a, b.get("member")) for a, b in st] == [(200, True), (200, False), (200, False), (502, None), (404, None)], st
+        print("ok   only a real member of the server counts as one")
+        st, _ = await admin("POST", "/messages", {"discord_channel_id": str(CH), "text": "Join us"})
+        assert st == 201 and log[-1][0] == "send" and log[-1][2] == "Join us", log[-1]; print("ok   the bot posts the join message")
     task.cancel()
     print("PASS")
 

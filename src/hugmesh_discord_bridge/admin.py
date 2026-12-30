@@ -1,12 +1,15 @@
 """The bridge's admin API, for the BFF behind the moderator page. Off unless BRIDGE_ADMIN_TOKEN is set; every
 call needs `Authorization: Bearer <that token>`. It lists the servers (guilds) the bot is in with their text
-channels and the link that adds the bot to another server, and adds or removes channel <-> room links. It
-never returns a secret."""
+channels and the link that adds the bot to another server, adds or removes channel <-> room links, says
+whether a person is a member of a server, and posts one message as the bot. It never returns a secret."""
 import hmac
+import re
+import sys
 
 from .links import LinkError
 
 TEXT = ("text", "news")
+ID = re.compile(r"[0-9]{1,20}", re.ASCII)
 
 # What the bot needs in a server: View Channels (1 << 10), Send Messages (1 << 11), Read Message History (1 << 16).
 # Nothing more, so a server owner who adds it grants no moderation or admin power.
@@ -27,8 +30,11 @@ def _text_channels(guild):
 
 
 class AdminApi:
-    def __init__(self, token, links, guilds, application_id=lambda: None, enter=None, room_state=None, bot_user=None):
-        """enter(room) is a coroutine that puts the bot in the room; room_state maps a room to how that went."""
+    def __init__(self, token, links, guilds, application_id=lambda: None, enter=None, room_state=None, bot_user=None,
+                 is_member=None, say=None):
+        """enter(room) is a coroutine that puts the bot in the room; room_state maps a room to how that went.
+        is_member(server, user) and say(channel_id, text) are coroutines that ask and tell Discord."""
+        self.is_member, self.say = is_member, say
         self.enter, self.room_state, self.bot_user = enter, room_state if room_state is not None else {}, bot_user
         self.token, self.links, self.guilds, self.application_id = token, links, guilds, application_id
 
@@ -96,5 +102,43 @@ class AdminApi:
                 return web.json_response({"error": str(e)}, status=404 if "no such" in str(e) else 400)
             return web.json_response({"links": self.view()})
 
-        return [web.get("/admin/v1/servers", guilds), web.get("/admin/v1/links", listing),
+        async def member(req):
+            if not self.ok(req):
+                return deny()
+            sid, uid = req.match_info["sid"], req.match_info["uid"]
+            if not (ID.fullmatch(sid) and ID.fullmatch(uid)):
+                return web.json_response({"error": "server and user must be Discord ids"}, status=400)
+            server = next((g for g in self.guilds() if g.id == int(sid)), None)
+            if server is None or not self.is_member:
+                return web.json_response({"error": "the bot is not in that server"}, status=404)
+            try:
+                return web.json_response({"member": bool(await self.is_member(server, int(uid)))})
+            except Exception as e:             # Discord did not answer: "unknown" must never read as "yes"
+                print(f"hugmesh-discord-bridge: member check failed: {type(e).__name__}", file=sys.stderr)
+                return web.json_response({"error": "Discord did not answer"}, status=502)
+
+        async def message(req):
+            if not self.ok(req):
+                return deny()
+            try:
+                body = await req.json()
+                cid, text = int(body.get("discord_channel_id")), body.get("text")
+            except (ValueError, TypeError, AttributeError):
+                return web.json_response({"error": "discord_channel_id must be a number"}, status=400)
+            if not isinstance(text, str) or not text.strip() or len(text) > 2000:
+                return web.json_response({"error": "text must have 1 to 2000 characters"}, status=400)
+            if not self.say or cid not in {int(c["id"]) for g in self.guilds() for c in _text_channels(g)}:
+                return web.json_response({"error": "the bot cannot see that channel"}, status=422)
+            try:
+                sent = await self.say(cid, text.strip())
+            except Exception as e:
+                print(f"hugmesh-discord-bridge: posting failed: {type(e).__name__}", file=sys.stderr)
+                sent = None
+            if not sent:
+                return web.json_response({"error": "Discord refused the message; the bot may not be allowed to write there"},
+                                         status=422)
+            return web.json_response({"posted": True}, status=201)
+
+        return [web.get("/admin/v1/servers/{sid}/members/{uid}", member), web.post("/admin/v1/messages", message),
+                web.get("/admin/v1/servers", guilds), web.get("/admin/v1/links", listing),
                 web.post("/admin/v1/links", add), web.delete("/admin/v1/links/{cid}", remove)]

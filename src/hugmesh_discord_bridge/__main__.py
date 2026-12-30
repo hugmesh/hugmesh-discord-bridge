@@ -68,6 +68,14 @@ class Discord:
             ref = self.lib.MessageReference(message_id=reply_to, channel_id=channel_id, fail_if_not_exists=False)
         return (await ch.send(text, reference=ref, mention_author=False, allowed_mentions=self.quiet)).id
 
+    async def is_member(self, guild, user_id):
+        """Asks Discord itself, so it needs no member list. Someone who has not accepted the server's rules yet
+        (membership screening) does not count."""
+        try:
+            return not (await guild.fetch_member(user_id)).pending
+        except self.lib.NotFound:
+            return False
+
     async def edit(self, channel_id, message_id, text):
         ch = self._channel(channel_id)
         if ch is not None:
@@ -104,7 +112,8 @@ def web_app(s, bridge, client):
         return web.json_response({"errcode": "M_NOT_FOUND"}, status=404)
 
     api = AdminApi(s.admin_token, bridge.links, lambda: client.guilds, lambda: client.application_id,
-                   bridge.enter, bridge.room_state, s.matrix_bot_user)
+                   bridge.enter, bridge.room_state, s.matrix_bot_user,
+                   bridge.discord.is_member, bridge.discord.send)
     app = web.Application(client_max_size=16 * 1024 * 1024)
     app.add_routes(api.routes(web) + [web.get("/healthz", lambda r: web.Response(text="ok")),
                     web.put("/_matrix/app/v1/transactions/{txn}", txn),
