@@ -36,11 +36,11 @@ Secrets also read from `<NAME>_FILE`.
 
 | Variable | Meaning |
 | --- | --- |
-| `BRIDGE_DISCORD_TOKEN` | the bot token (required) |
+| `BRIDGE_DISCORD_TOKEN` | the bot token (required, unless `BRIDGE_IDLE_WITHOUT_TOKEN=true`: then the bridge waits, answering its admin API, until it is restarted with one) |
 | `BRIDGE_MATRIX_HOMESERVER` | homeserver URL (required) |
 | `BRIDGE_MATRIX_AS_TOKEN` | the Matrix appservice token (required) |
 | `BRIDGE_MATRIX_HS_TOKEN` | the token the homeserver presents to the bridge (required) |
-| `BRIDGE_MATRIX_BOT_USER` | the bridge's Matrix user, `@name:server` (required) |
+| `BRIDGE_MATRIX_BOT_USER` | the bridge's Matrix user, `@name:server`; asked from the homeserver when blank |
 | `BRIDGE_LINKS` | comma-separated `<discord channel id>=<!matrix room id>` |
 | `BRIDGE_ADMIN_TOKEN` | turns on the admin API (24+ characters); without it the API answers 403 to everyone |
 | `BRIDGE_STATE_FILE` | where links added through the API are kept (survive a restart). `messages.db` beside it pairs message ids, never text, so edits and deletions still work after a restart; links from `BRIDGE_LINKS` are pinned and cannot be removed through the API |

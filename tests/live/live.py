@@ -45,7 +45,7 @@ async def until(what, f, seconds=20):
 
 async def main():
     s = config.load({"BRIDGE_DISCORD_TOKEN": "x", "BRIDGE_MATRIX_HOMESERVER": HS, "BRIDGE_MATRIX_AS_TOKEN": "live-as-token",
-                     "BRIDGE_MATRIX_HS_TOKEN": "live-hs-token", "BRIDGE_MATRIX_BOT_USER": "@discordbridge:live.test",
+                     "BRIDGE_MATRIX_HS_TOKEN": "live-hs-token", 
                      "BRIDGE_ADMIN_TOKEN": ADMIN, "BRIDGE_STATE_FILE": "/tmp/links.json"})
     client, log = Client(), None
     log = client.ch.log
@@ -62,6 +62,7 @@ async def main():
         await until("homeserver is up", up)
         await until("bridge is up", lambda: made)
         bridge = made[0]
+        assert bridge.s.matrix_bot_user == "@discordbridge:live.test", bridge.s.matrix_bot_user; print("ok   the bridge learned its own name")
         async with h.post(f"{HS}/_matrix/client/v3/register", json={"username": "alice", "password": "live-only-pw",
                           "auth": {"type": "m.login.dummy"}}) as r: tok = (await r.json())["access_token"]
         async def cs(method, path, body=None):

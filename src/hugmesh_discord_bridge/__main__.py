@@ -1,5 +1,6 @@
 """Entry point: the Discord client and the Matrix appservice listener, joined by Bridge."""
 import asyncio
+import dataclasses
 import os
 import sys
 
@@ -9,6 +10,36 @@ from .bridge import Bridge
 from .links import LinkStore
 from .matrix import Matrix
 from .pairs import Pairs
+
+
+class NoDiscord:
+    """Stands in for the Discord client while the mesh has no bot token: the admin API answers, nothing is relayed."""
+    guilds, application_id = (), None
+
+    def is_ready(self):
+        return True
+
+    def get_channel(self, _):
+        return None
+
+    async def start(self, _):
+        print("hugmesh-discord-bridge: no Discord bot token yet; waiting. Set BRIDGE_DISCORD_TOKEN and restart.")
+        await asyncio.Event().wait()
+
+
+async def with_own_name(s, http):
+    """The settings with the bridge's Matrix user filled in; asks the homeserver until it answers."""
+    said = False
+    while not s.matrix_bot_user:
+        me = await Matrix(http, s).whoami()
+        if me:
+            print(f"hugmesh-discord-bridge: this bridge is {me}")
+            return dataclasses.replace(s, matrix_bot_user=me)
+        if not said:
+            print("hugmesh-discord-bridge: the homeserver does not know this bridge yet; asking again", file=sys.stderr)
+            said = True
+        await asyncio.sleep(5)
+    return s
 
 
 class Discord:
@@ -126,8 +157,9 @@ async def run(s, client=None):
     from aiohttp import web
 
     box = {}
-    client = client or make_client(lambda: box["bridge"])
+    client = client or (make_client(lambda: box["bridge"]) if s.discord_token else NoDiscord())
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as http:
+        s = await with_own_name(s, http)
         pairs = Pairs(os.path.join(os.path.dirname(s.state_file) or ".", "messages.db") if s.state_file else None)
         bridge = box["bridge"] = Bridge(s, Matrix(http, s), Discord(client), LinkStore(s.links, s.state_file or None), pairs)
         runner = web.AppRunner(web_app(s, bridge, client))

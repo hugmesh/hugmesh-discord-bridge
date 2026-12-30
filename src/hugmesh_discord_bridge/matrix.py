@@ -21,7 +21,7 @@ class Matrix:
         try:
             async with self.http.request(method, f"{self.s.matrix_homeserver}/_matrix/client/v3{path}", json=body,
                                          headers={"Authorization": f"Bearer {self.s.matrix_as_token}"},
-                                         params={"user_id": self.s.matrix_bot_user}) as r:
+                                         params={"user_id": self.s.matrix_bot_user} if self.s.matrix_bot_user else {}) as r:
                 try:
                     data = await r.json(content_type=None)
                 except ValueError:
@@ -30,6 +30,11 @@ class Matrix:
         except Exception as e:                       # aiohttp's connection errors and time-outs
             print(f"hugmesh-discord-bridge: homeserver not reached: {type(e).__name__}", file=sys.stderr)
             return 0, {}
+
+    async def whoami(self):
+        """The bridge's own user id, as the homeserver knows it from the appservice token; None if it does not."""
+        status, data = await self.call("GET", "/account/whoami")
+        return data.get("user_id") if status == 200 else None
 
     async def _put_event(self, what, path, body):
         status, data = await self.call("PUT", f"{path}/{uuid.uuid4().hex}", body)
