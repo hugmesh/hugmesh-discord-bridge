@@ -18,6 +18,10 @@ class Refused(Exception):
         self.status = status
 
 
+def face(u):
+    return u.display_avatar.replace(size=256, static_format="png").url
+
+
 def powerful(role):
     return any(getattr(role.permissions, p, False) for p in POWER)
 
@@ -45,7 +49,7 @@ class ManageApi:
                 "grant_url": self.grant(base, g) if base else None, "more_people": len(people) > MAX_PEOPLE,
                 "roles": [{"id": str(r.id), "name": r.name, "assignable": assignable(g, r), "powerful": powerful(r)}
                           for r in roles],
-                "people": [{"id": str(m.id), "name": m.display_name, "username": m.name,
+                "people": [{"id": str(m.id), "name": m.display_name, "username": m.name, "avatar": face(m),
                             "roles": [str(r.id) for r in m.roles if not r.is_default()]} for m in people[:MAX_PEOPLE]],
                 "channels": [{"id": str(c.id), "name": c.name, "topic": c.topic or "", "slowmode": c.slowmode_delay,
                               "editable": c.permissions_for(g.me).manage_channels}
