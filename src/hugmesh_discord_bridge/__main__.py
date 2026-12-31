@@ -14,7 +14,6 @@ from .manage import ManageApi
 from .matrix import Matrix
 from .pairs import Pairs
 from .people import Person
-from .roster import Roster
 
 
 class NoDiscord:
@@ -161,8 +160,7 @@ def web_app(s, bridge, client):
                    bridge.enter, bridge.room_state, s.matrix_bot_user,
                    bridge.discord.is_member, bridge.discord.send, bridge.matrix.rooms, bridge.people.empty, bridge.pairs)
     app = web.Application(client_max_size=16 * 1024 * 1024)
-    roster = Roster(api, client.get_channel, bridge.people, lambda: getattr(getattr(client, "intents", None), "presences", False))
-    app.add_routes(api.routes(web) + ManageApi(api, bridge.discord.refusals).routes(web) + roster.routes(web) + [web.get("/healthz", lambda r: web.Response(text="ok")),
+    app.add_routes(api.routes(web) + ManageApi(api, bridge.discord.refusals).routes(web) + [web.get("/healthz", lambda r: web.Response(text="ok")),
                     web.put("/_matrix/app/v1/transactions/{txn}", txn),
                     web.get("/_matrix/app/v1/users/{u}", not_ours),
                     web.get("/_matrix/app/v1/rooms/{r}", not_ours)])
@@ -182,12 +180,12 @@ def person(u):
     return Person(u.id, u.display_name, u.display_avatar.replace(size=128, static_format="png").url)
 
 
-def make_client(get_bridge, members=True, presences=False):
+def make_client(get_bridge, members=True):
     import discord
 
     intents = discord.Intents.default()
     intents.message_content = True
-    intents.members, intents.presences = members, presences
+    intents.members = members
     client = discord.Client(intents=intents)
 
     @client.event
@@ -240,12 +238,12 @@ def make_client(get_bridge, members=True, presences=False):
     return client
 
 
-async def run(s, client=None, members=True, presences=False):
+async def run(s, client=None, members=True):
     import aiohttp
     from aiohttp import web
 
     box = {}
-    client = client or (make_client(lambda: box["bridge"], members, presences) if s.discord_token else NoDiscord())
+    client = client or (make_client(lambda: box["bridge"], members) if s.discord_token else NoDiscord())
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as http:
         s = await with_own_name(s, http)
         pairs = Pairs(os.path.join(os.path.dirname(s.state_file) or ".", "messages.db") if s.state_file else None)
@@ -268,14 +266,10 @@ def main():
     import discord
     try:
         try:
-            asyncio.run(run(s, presences=True))
+            asyncio.run(run(s))
         except discord.PrivilegedIntentsRequired:
-            print("hugmesh-discord-bridge: without Presence Intent, nobody's status or device can be shown")
-            try:
-                asyncio.run(run(s))
-            except discord.PrivilegedIntentsRequired:
-                print("hugmesh-discord-bridge: without Server Members Intent, only people who wrote or reacted can be tagged")
-                asyncio.run(run(s, members=False))
+            print("hugmesh-discord-bridge: without Server Members Intent, only people who wrote or reacted can be tagged")
+            asyncio.run(run(s, members=False))
     except discord.LoginFailure:
         print("hugmesh-discord-bridge: Discord refused BRIDGE_DISCORD_TOKEN", file=sys.stderr)
         return 1
