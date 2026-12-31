@@ -35,7 +35,7 @@ class RetryTest(unittest.TestCase):
     def send(self, *answers):
         tried = []
         class M(Matrix):
-            async def call(self, method, path, body=None, as_user=None):
+            async def call(self, method, path, body=None):
                 tried.append(path)
                 return answers[min(len(tried), len(answers)) - 1]
         old, matrix.RETRY_AFTER = matrix.RETRY_AFTER, (0, 0, 0)
