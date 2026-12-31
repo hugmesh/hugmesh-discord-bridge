@@ -1,7 +1,6 @@
 import asyncio, os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from hugmesh_discord_bridge import bridge, config, files
-from hugmesh_discord_bridge.files import File
+from hugmesh_discord_bridge import bridge, config
 
 CH, ROOM = 123456789012345678, "!r:example.org"
 S = config.load({"BRIDGE_DISCORD_TOKEN": "t", "BRIDGE_MATRIX_HOMESERVER": "http://hs", "BRIDGE_MATRIX_AS_TOKEN": "a",
@@ -17,10 +16,7 @@ class Side:
 
 
 class M(Side):
-    async def send(self, room, c, kind="m.room.message"):
-        self.m.append((room, c)); kind == "m.sticker" and self.did.append(("type", kind)); return f"$e{self._id()}"
-    async def copy_in(self, f): return None if "broken" in f.name else f"mxc://example.org/{f.name.split('.')[0]}"
-    async def fetch(self, mxc): return b"bytes" if mxc and "gone" not in mxc else None
+    async def send(self, room, c): self.m.append((room, c)); return f"$e{self._id()}"
     async def redact(self, room, e): self.did.append(("redact", room, e)); return "$r"
     async def join(self, room): self.did.append(("join", room)); return self.state
     async def display(self, m): return m
@@ -28,9 +24,9 @@ class M(Side):
 
 
 class D(Side):
-    async def send(self, ch, text, reply=None, file=None):
+    async def send(self, ch, text, reply=None):
         if "explode" in text: raise RuntimeError("discord said no")
-        self.d.append((ch, text)); self.did.append(("reply", reply)); file and self.did.append(("file", file)); return self._id()
+        self.d.append((ch, text)); self.did.append(("reply", reply)); return self._id()
     async def edit(self, ch, i, text): self.did.append(("edit", ch, i, text))
     async def delete(self, ch, i): self.did.append(("delete", ch, i))
 
@@ -85,82 +81,12 @@ class T(unittest.TestCase):
         self.assertTrue(b.authorised("hs-secret"))
         self.assertFalse(b.authorised("")); self.assertFalse(b.authorised(None)); self.assertFalse(b.authorised("nope"))
 
-    CAT = File("cat.png", "https://cdn.example/cat.png", 5, "image/png", 30, 20)
-
-    def test_files_are_copied_after_the_words(self):
+    def test_attachments_are_listed(self):
         b, out = make()
-        doc = File("a.pdf", "https://cdn.example/a.pdf", 9, "application/pdf")
-        self.assertTrue(run(b.on_discord_message(CH, "u", False, "look", [self.CAT, doc], 7)))
-        words, cat, pdf = [c for _, c in out["m"]]
-        self.assertTrue(words["body"].endswith("u: look"))
-        self.assertEqual((cat["msgtype"], cat["url"], cat["info"]),
-                         ("m.image", "mxc://example.org/cat", {"mimetype": "image/png", "size": 5, "w": 30, "h": 20}))
-        self.assertEqual((pdf["msgtype"], pdf["filename"]), ("m.file", "a.pdf"))
-
-    def test_a_file_without_words_still_says_who_sent_it(self):
-        b, out = make()
-        run(b.on_discord_message(CH, "u", False, "", [self.CAT]))
-        self.assertTrue(out["m"][0][1]["body"].endswith("u: [sent an image: cat.png]"))
-        self.assertFalse(run(b.on_discord_message(CH, "u", False, "  ", [])))
-
-    def test_a_file_that_cannot_be_copied_stays_a_link(self):
-        b, out = make()
-        run(b.on_discord_message(CH, "u", False, "", [File("broken.png", "https://cdn.example/a.png", 5, "image/png")]))
-        self.assertEqual(len(out["m"]), 1)
+        run(b.on_discord_message(CH, "u", False, "", ["https://cdn.example/a.png"]))
         self.assertIn("https://cdn.example/a.png", out["m"][0][1]["body"])
 
-    def test_discord_stickers(self):
-        b, out = make()
-        run(b.on_discord_message(CH, "u", False, "", [File("Wave", "https://cdn.example/1.png", mimetype="image/png", sticker=True)]))
-        self.assertIn(("type", "m.sticker"), out["M"].did)
-        self.assertEqual(out["m"][1][1]["url"], "mxc://example.org/Wave")
-        run(b.on_discord_message(CH, "u", False, "", [File("Lottie", sticker=True)]))
-        self.assertEqual(len(out["m"]), 3)
-        self.assertTrue(out["m"][2][1]["body"].endswith("[sent a sticker: Lottie]"))
-
-    def test_a_spoiler_is_not_shown_and_svg_is_a_file(self):
-        self.assertEqual(files.kind(File("x.png", "u", 1, "image/png", spoiler=True)), "m.file")
-        self.assertEqual(files.kind(File("x.svg", "u", 1, "image/svg+xml")), "m.file")
-
-    def test_deleting_takes_the_files_too_and_an_edit_keeps_them(self):
-        b, out = make()
-        run(b.on_discord_message(CH, "u", False, "look", [self.CAT], 7))
-        self.assertTrue(run(b.on_discord_edit(CH, 7, "u", "look!", [self.CAT])))
-        self.assertNotIn("https://", out["m"][-1][1]["body"])
-        self.assertEqual(run(b.on_discord_delete(CH, [7])), 1)
-        self.assertEqual([e for k, *e in out["M"].did if k == "redact"], [[ROOM, "$e102"], [ROOM, "$e101"]])
-
-    def test_a_reply_to_a_copied_picture_is_a_reply_on_discord(self):
-        b, out = make()
-        run(b.on_discord_message(CH, "u", False, "", [self.CAT], 7))
-        run(b.on_matrix_transaction("t", [msg("$x", "nice", **{"m.relates_to": {"m.in_reply_to": {"event_id": "$e102"}}})]))
-        self.assertIn(("reply", 7), out["D"].did)
-
-    def test_matrix_files_and_stickers_reach_discord(self):
-        b, out = make()
-        run(b.on_matrix_transaction("t", [msg("$1", "cat.png", msgtype="m.image", url="mxc://example.org/cat")]))
-        self.assertIn(("file", ("cat.png", b"bytes")), out["D"].did)
-        self.assertTrue(out["d"][-1][1].endswith("(Matrix · Lounge): "))
-        run(b.on_matrix_transaction("t2", [msg("$2", "my cat", msgtype="m.image", filename="cat.png", url="mxc://example.org/cat")]))
-        self.assertTrue(out["d"][-1][1].endswith(": my cat"))
-        run(b.on_matrix_transaction("t3", [{"type": "m.sticker", "event_id": "$3", "room_id": ROOM, "sender": "@a:b",
-            "content": {"body": "Party", "url": "mxc://example.org/p", "info": {"mimetype": "image/webp"}}}]))
-        self.assertIn(("file", ("Party.webp", b"bytes")), out["D"].did)
-
-    def test_a_matrix_file_that_cannot_be_copied_is_named(self):
-        b, out = make()
-        run(b.on_matrix_transaction("t", [msg("$1", "cat.png", msgtype="m.image", url="mxc://example.org/gone")]))
-        self.assertTrue(out["d"][-1][1].endswith("[sent an image: cat.png]"))
-
-    def test_file_names_and_addresses_are_checked(self):
-        self.assertEqual(files.from_matrix("m.room.message", {"msgtype": "m.file", "body": "../a\n/b"})[1], ".. a b")
-        for bad in (None, 3, "https://x/y", "mxc://h/../x", "mxc://h/a?b=c", "mxc://h"): self.assertIsNone(files.mxc_parts(bad))
-
-    def test_server_emoji_are_named(self):
-        b, out = make()
-        run(b.on_discord_message(CH, "u", False, "hi <:party_cat:123456> <a:wow:1>"))
-        self.assertTrue(out["m"][0][1]["body"].endswith("hi :party_cat: :wow:"))
-
+    # --- edits, deletions, replies ---
     def test_discord_edit_delete_and_reply_reach_the_twin(self):
         b, out = make()
         run(b.on_discord_message(CH, "u", False, "one", message_id=1))

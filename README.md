@@ -10,17 +10,14 @@ Image: `ghcr.io/hugmesh/hugmesh-discord-bridge` (amd64, arm64; signed and attest
 
 ## Status
 
-Done: messages, edits, deletions and replies both ways; pictures, videos, other files and stickers both ways; the bot
+Done: messages, edits, deletions and replies both ways; links to attachments sent on Discord; the bot
 entering bridged rooms; managing bridges at run time; the image and its release pipeline. CI runs the image
 against a real homeserver, with a stand-in for Discord. **Not live-tested** against Discord itself yet.
 
 What it does not do:
 
 - **Encrypted rooms:** the bot cannot read them, so nothing said there reaches Discord. The admin API says so.
-- **Large files:** up to 20 MB are copied from Discord to Matrix and up to 10 MB the other way. A larger one from
-  Discord becomes a link, and one from Matrix is named (`[sent a video: party.mp4]`). The bot needs the
-  **Attach Files** permission on Discord.
-- **Animated Lottie stickers** (Discord's own packs) are named, because they are scripts and not pictures.
+- **Files sent on Matrix** are named on Discord (`[sent an image: cat.png]`), not copied.
 - **Deleting for the other side:** deleting removes the copy of a message only from where the message was
   written. A Matrix moderator cannot delete a Discord member's message, or the other way round.
 - **Matrix ghosts:** messages from Discord are posted by the bridge user, with the speaker named in the text.

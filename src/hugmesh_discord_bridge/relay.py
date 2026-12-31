@@ -4,17 +4,11 @@ import re
 
 DISCORD_LIMIT = 2000
 _MENTION = re.compile(r"@(everyone|here)\b")
-_EMOJI = re.compile(r"<a?(:\w{1,64}:)\d{1,20}>")
 
 
 def _clean(s, n):
     s = re.sub(r"[\r\n]+", " ", s or "").strip()
     return s[: n - 1] + "…" if len(s) > n else s
-
-
-def emoji_names(text):
-    """A server's own emoji as its name, :party_cat:, instead of Discord's code for it."""
-    return _EMOJI.sub(r"\1", text)
 
 
 def discord_to_matrix(author, channel, server, text):
