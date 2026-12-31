@@ -2,6 +2,7 @@ import asyncio, os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from hugmesh_discord_bridge import bridge, config, files
 from hugmesh_discord_bridge.files import File
+from hugmesh_discord_bridge.people import Person
 
 CH, ROOM = 123456789012345678, "!r:example.org"
 S = config.load({"BRIDGE_DISCORD_TOKEN": "t", "BRIDGE_MATRIX_HOMESERVER": "http://hs", "BRIDGE_MATRIX_AS_TOKEN": "a",
@@ -17,18 +18,29 @@ class Side:
 
 
 class M(Side):
-    async def send(self, room, c, kind="m.room.message"):
-        self.m.append((room, c)); kind == "m.sticker" and self.did.append(("type", kind)); return f"$e{self._id()}"
+    refuse = banned = False
+    async def call(self, method, path, body=None, as_user=None):
+        self.did.append(("call", method, path, as_user))
+        return (400, {"errcode": "M_EXCLUSIVE"}) if self.refuse else (200, {})
+    async def bring(self, room, user): self.did.append(("bring", user)); return "banned" if self.banned else "ok"
+    async def leave(self, room, user): self.did.append(("left", room, user))
+    async def send(self, room, c, kind="m.room.message", as_user=None):
+        self.m.append((room, c)); self.by = getattr(self, "by", []) + [as_user]; kind == "m.sticker" and self.did.append(("type", kind)); return f"$e{self._id()}"
     async def copy_in(self, f): return None if "broken" in f.name else f"mxc://example.org/{f.name.split('.')[0]}"
     async def fetch(self, mxc): return b"bytes" if mxc and "gone" not in mxc else None
-    async def redact(self, room, e): self.did.append(("redact", room, e)); return "$r"
+    async def redact(self, room, e, as_user=None): self.last = as_user; self.did.append(("redact", room, e)); return "$r"
     async def join(self, room): self.did.append(("join", room)); return self.state
     async def display(self, m): return m
     async def room_name(self, r): return "Lounge"
 
 
 class D(Side):
-    async def send(self, ch, text, reply=None, file=None):
+    tagged, known = (), {"👍", ":party:"}
+    def members(self, ch): return [(7, "usiia", "Usi Diamond"), (8, "nin", "Nin"), (9, "ninja", "Ninja")]
+    async def react(self, ch, i, e): self.did.append(("react", i, e)); return e in self.known
+    async def unreact(self, ch, i, e): self.did.append(("unreact", i, e))
+    async def send(self, ch, text, reply=None, file=None, tag=()):
+        self.tagged = list(tag)
         if "explode" in text: raise RuntimeError("discord said no")
         self.d.append((ch, text)); self.did.append(("reply", reply)); file and self.did.append(("file", file)); return self._id()
     async def edit(self, ch, i, text): self.did.append(("edit", ch, i, text))
@@ -223,6 +235,105 @@ class T(unittest.TestCase):
         run(b.on_matrix_transaction("1", [inv("!other:x"), inv(ROOM)]))
         self.assertEqual(out["M"].did, [("join", ROOM)])
         self.assertEqual(b.room_state, {ROOM: "ok"})
+
+
+NIN = Person(8, "Nin", "https://cdn.example/nin.png")
+
+
+class PeopleTest(unittest.TestCase):
+    def says(self, b, text, mid, who=NIN, **k):
+        return run(b.on_discord_message(CH, who.name, False, text, message_id=mid, author=who, **k))
+
+    def test_someone_who_writes_is_themselves_in_the_room(self):
+        b, out = make()
+        self.assertEqual(out["M"].did, [])                                   # nobody is added before they write
+        self.assertTrue(self.says(b, "hi", 1)); self.assertTrue(self.says(b, "again", 2))
+        self.assertEqual(out["m"][0][1], {"msgtype": "m.text", "body": "hi"})
+        self.assertEqual(out["M"].by, ["@discord_8:example.org"] * 2)
+        self.assertEqual(len([d for d in out["M"].did if d[0] == "bring"]), 1)
+        self.assertEqual(out["d"], [])                                       # and Discord hears nothing of it
+
+    def test_an_old_registration_keeps_the_bot_speaking(self):
+        b, out = make(); out["M"].refuse = True
+        self.assertTrue(self.says(b, "hi", 1))
+        self.assertIn("Nin: hi", out["m"][0][1]["body"]); self.assertEqual(out["M"].by, [None])
+
+    def test_a_ban_on_matrix_counts(self):
+        b, out = make(); out["M"].banned = True
+        self.assertFalse(self.says(b, "hi", 1)); self.assertEqual(out["m"], [])
+
+    def test_edits_and_deletions_are_their_own(self):
+        b, out = make(); self.says(b, "hi", 1)
+        self.assertTrue(run(b.on_discord_edit(CH, 1, "Nin", "hello")))
+        self.assertEqual((out["m"][-1][1]["body"], out["M"].by[-1]), ("* hello", "@discord_8:example.org"))
+        self.assertEqual(run(b.on_discord_delete(CH, [1])), 1); self.assertEqual(out["M"].last, "@discord_8:example.org")
+
+    def test_a_picture_alone_needs_no_words_and_can_get_some_later(self):
+        b, out = make(); self.says(b, "", 1, attachments=[T.CAT])
+        self.assertEqual([c["msgtype"] for _, c in out["m"]], ["m.image"])
+        self.assertTrue(run(b.on_discord_edit(CH, 1, "Nin", "my cat", [T.CAT])))
+        self.assertEqual(out["m"][-1][1], {"msgtype": "m.text", "body": "my cat"})
+        self.assertEqual(run(b.on_discord_delete(CH, [1])), 1)
+        self.assertEqual(len([d for d in out["M"].did if d[0] == "redact"]), 2)
+
+    def test_what_they_say_does_not_come_back(self):
+        b, out = make()
+        self.assertEqual(run(b.on_matrix_transaction("t", [msg("$x", "hi", "@discord_8:example.org")])), 0)
+        self.assertEqual(run(b.on_matrix_transaction("u", [msg("$y", "hi", "@discord_8:evil.org")])), 1)
+
+    def test_an_answer_to_a_matrix_member_names_them(self):
+        b, out = make(); run(b.on_matrix_transaction("t", [msg("$x", "hi", "@a:b")]))
+        self.says(b, "hello", 5, reply_to=101)
+        self.assertEqual(out["m"][-1][1]["m.mentions"], {"user_ids": ["@a:b"]})
+
+    def tag(self, b, body, n=[0], **c):
+        n[0] += 1; run(b.on_matrix_transaction(f"tag{n[0]}", [msg(f"$tag{n[0]}", body, **c)]))
+
+    def test_only_the_person_named_is_notified(self):
+        b, out = make()
+        self.tag(b, "hey @Nin, look"); self.assertEqual(out["D"].tagged, [8]); self.assertTrue(out["d"][-1][1].endswith("hey <@8>, look"))
+        self.tag(b, "@usi diamond hi"); self.assertEqual(out["D"].tagged, [7])
+        for quiet in ("Nin is nice", "mail me@nin", "@everyone", "@here", "<@8>", "<@&5>", "@nobody"):
+            self.tag(b, quiet); self.assertEqual(out["D"].tagged, [], quiet)
+
+    def test_a_tag_from_a_matrix_app(self):
+        b, out = make(); self.says(b, "hi", 1)
+        who = {"m.mentions": {"user_ids": ["@discord_8:example.org"]}}
+        self.tag(b, "Nin (Discord): thanks", **who); self.assertEqual(out["D"].tagged, [8])
+        self.tag(b, "thanks", **who); self.assertEqual(out["D"].tagged, [])  # apps add this to every answer
+
+    def test_notifications_are_limited(self):
+        from hugmesh_discord_bridge.people import MAX_TAGS, TAG_LIMIT, TAG_WINDOW, Tags
+        now = [0]; t = Tags(None, lambda: now[0])
+        self.assertEqual(len(t.notify("@a:b", list(range(50)))), MAX_TAGS)
+        self.assertEqual(len(t.notify("@a:b", list(range(50)))), TAG_LIMIT - MAX_TAGS)
+        self.assertEqual(t.notify("@a:b", [1]), []); self.assertEqual(t.notify("@c:d", [1]), [1])
+        now[0] = TAG_WINDOW + 1; self.assertEqual(t.notify("@a:b", [1]), [1])
+
+    def react(self, eid, sender, key, to="$x"):
+        return {"type": "m.reaction", "event_id": eid, "room_id": ROOM, "sender": sender,
+                "content": {"m.relates_to": {"rel_type": "m.annotation", "event_id": to, "key": key}}}
+
+    def test_matrix_reactions(self):
+        b, out = make(); self.says(b, "hi", 1); d = out["D"].did
+        run(b.on_matrix_transaction("r1", [self.react("$r1", "@a:b", "👍", "$e101"), self.react("$r2", "@c:d", "👍", "$e101"),
+                                           self.react("$r3", "@a:b", "nonsense", "$e101")]))
+        off = lambda e: {"type": "m.room.redaction", "event_id": e + "x", "room_id": ROOM, "sender": "@a:b", "redacts": e}
+        run(b.on_matrix_transaction("r2", [off("$r1")])); self.assertNotIn(("unreact", 1, "👍"), d)
+        run(b.on_matrix_transaction("r3", [off("$r2")])); self.assertIn(("unreact", 1, "👍"), d)
+
+    def test_discord_reactions(self):
+        b, out = make(); run(b.on_matrix_transaction("t", [msg("$x", "hi")]))
+        self.assertTrue(run(b.on_discord_reaction(CH, 101, "👍", NIN, True)))
+        self.assertFalse(run(b.on_discord_reaction(CH, 101, "👍", NIN, True)))
+        self.assertEqual(out["m"][-1][1]["m.relates_to"], {"rel_type": "m.annotation", "event_id": "$x", "key": "👍"})
+        self.assertTrue(run(b.on_discord_reaction(CH, 101, "👍", NIN, False))); self.assertEqual(out["M"].last, "@discord_8:example.org")
+        self.assertFalse(run(b.on_discord_reaction(CH, 555, "👍", NIN, True)))
+
+    def test_leaving_the_server_or_the_bridge_leaves_the_room(self):
+        b, out = make(); self.says(b, "hi", 1)
+        run(b.on_discord_leave({CH}, 8)); self.assertIn(("left", ROOM, "@discord_8:example.org"), out["M"].did)
+        self.says(b, "back", 2); run(b.people.empty(ROOM)); self.assertEqual(b.pairs.people_in(ROOM), [])
 
 
 if __name__ == "__main__":

@@ -28,7 +28,8 @@ def discord_to_matrix(author, channel, server, text):
 
 def replacement(event_id, content):
     """The Matrix edit that turns the event into this content."""
-    return {**content, "body": "* " + content["body"], "formatted_body": "* " + content["formatted_body"],
+    marked = {k: "* " + content[k] for k in ("body", "formatted_body") if k in content}
+    return {**content, **marked,
             "m.new_content": content, "m.relates_to": {"rel_type": "m.replace", "event_id": event_id}}
 
 

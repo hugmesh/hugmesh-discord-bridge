@@ -14,6 +14,21 @@ Done: messages, edits, deletions and replies both ways; pictures, videos, other 
 entering bridged rooms; managing bridges at run time; the image and its release pipeline. CI runs the image
 against a real homeserver, with a stand-in for Discord. **Not live-tested** against Discord itself yet.
 
+## People on Discord
+
+Someone who writes or reacts in a bridged channel appears in the Matrix room under their own name and picture, as
+`@discord_<id>`. They need no account, and are not asked or told anything. Members of the room can answer them, react
+to them, and tag them (`@name`, also for people who have not written yet). This needs the `users` namespace that
+`scripts/registration.py` prints; with an older registration the bot speaks for everyone, with names in the text.
+
+The bridge does not pester anyone:
+
+- it sends no private messages, and never notifies `@everyone`, `@here` or a role;
+- only someone named in a message is notified: at most 5 people per message, and 10 in ten minutes per sender.
+  Answers, edits and reactions notify nobody;
+- a moderator's announcement, such as an offer to join the mesh, is posted at most once a day in a channel;
+- a ban in the Matrix room also stops that person's messages from Discord.
+
 What it does not do:
 
 - **Encrypted rooms:** the bot cannot read them, so nothing said there reaches Discord. The admin API says so.
@@ -23,7 +38,6 @@ What it does not do:
 - **Animated Lottie stickers** (Discord's own packs) are named, because they are scripts and not pictures.
 - **Deleting for the other side:** deleting removes the copy of a message only from where the message was
   written. A Matrix moderator cannot delete a Discord member's message, or the other way round.
-- **Matrix ghosts:** messages from Discord are posted by the bridge user, with the speaker named in the text.
 
 Register it with the homeserver: `python3 scripts/registration.py <bridge url> <bot localpart> <as_token> <hs_token>`.
 With tuwunel, put the output in a file in its `appservice_dir`.

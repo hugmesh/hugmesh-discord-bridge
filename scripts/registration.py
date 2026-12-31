@@ -13,6 +13,8 @@ hs_token: "{hs_t}"
 sender_localpart: "{bot}"
 rate_limited: false
 namespaces:
-  users: []
+  users:
+    - exclusive: true
+      regex: "@discord_[0-9]+:.*"
   aliases: []
   rooms: []''')
