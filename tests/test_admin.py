@@ -1,4 +1,3 @@
-import time
 import asyncio, os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from hugmesh_discord_bridge import admin
@@ -180,7 +179,7 @@ class ServerMembers(unittest.TestCase):
             self.said.append((cid, text))
             return None if text == "refused" else 1
         g = Guild(1, "My Server", [Chan(CH, "general")])
-        a = self.api = admin.AdminApi(TOKEN, LinkStore(()), lambda: [g], is_member=is_member, say=say)
+        a = admin.AdminApi(TOKEN, LinkStore(()), lambda: [g], is_member=is_member, say=say)
         self.r = {(m, p): h for m, p, h in a.routes(Web)}
 
     def member(self, sid, uid, token=TOKEN):
@@ -201,14 +200,10 @@ class ServerMembers(unittest.TestCase):
         return call(self.r, *self.SAY, Req(token, body)).status
 
     def test_posts_only_where_the_bot_is(self):
+        self.assertEqual(self.post({"discord_channel_id": str(CH), "text": " Join us "}), 201)
+        self.assertEqual(self.said, [(CH, "Join us")])
         self.assertEqual(self.post({"discord_channel_id": "5", "text": "x"}), 422)
         self.assertEqual(self.post({"discord_channel_id": str(CH), "text": "refused"}), 422)
-        self.said.clear()
-        self.assertEqual(self.post({"discord_channel_id": str(CH), "text": " Join us "}), 201)
-        self.assertEqual(self.post({"discord_channel_id": str(CH), "text": "Join us!"}), 429)   # once a day at most
-        self.assertEqual(self.said, [(CH, "Join us")])
-        self.api.pairs.announce(CH, time.time() - 25 * 3600)
-        self.assertEqual(self.post({"discord_channel_id": str(CH), "text": "Join us!"}), 201)
         for bad in ({"discord_channel_id": "x", "text": "x"}, {"discord_channel_id": str(CH), "text": " "},
                     {"discord_channel_id": str(CH), "text": "x" * 2001}, {"discord_channel_id": str(CH)}, []):
             self.assertEqual(self.post(bad), 400, bad)

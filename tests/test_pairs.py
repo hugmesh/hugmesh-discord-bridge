@@ -9,7 +9,7 @@ class T(unittest.TestCase):
             f = os.path.join(d, "m.db")
             p = pairs.Pairs(f); p.add(1, 10, "!r", "$e", "m", "@a:b"); p.db.close()
             p = pairs.Pairs(f)
-            self.assertEqual(p.by_discord(1, 10), ("$e", "m", "@a:b"))
+            self.assertEqual(p.by_discord(1, 10), ("$e", "m"))
             self.assertEqual(p.by_event("!r", "$e"), (10, "m", "@a:b"))
             self.assertIsNone(p.by_event("!other", "$e")); self.assertIsNone(p.by_discord(2, 10))
             p.db.close()

@@ -55,7 +55,7 @@ class T(unittest.TestCase):
                          "BRIDGE_MATRIX_HS_TOKEN": "h", "BRIDGE_MATRIX_BOT_USER": "@b:x.org"})
         sent = []
         class M:
-            async def send(self, room, ev, *_): sent.append(room); return "$e"
+            async def send(self, room, ev): sent.append(room); return "$e"
         class D:
             def context(self, c): return ("g", "S")
         b = bridge.Bridge(s, M(), D())
