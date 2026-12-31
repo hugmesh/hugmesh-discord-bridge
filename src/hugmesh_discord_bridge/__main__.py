@@ -10,7 +10,6 @@ from .admin import AdminApi
 from .bridge import Bridge
 from .files import File
 from .links import LinkStore
-from .manage import ManageApi
 from .matrix import Matrix
 from .pairs import Pairs
 from .people import Person
@@ -52,7 +51,6 @@ class Discord:
         import discord
         self.client, self.lib = client, discord
         self.quiet = discord.AllowedMentions.none()
-        self.refusals = (discord.HTTPException,)
 
     def context(self, channel_id):
         ch = self.client.get_channel(channel_id)
@@ -160,7 +158,7 @@ def web_app(s, bridge, client):
                    bridge.enter, bridge.room_state, s.matrix_bot_user,
                    bridge.discord.is_member, bridge.discord.send, bridge.matrix.rooms, bridge.people.empty, bridge.pairs)
     app = web.Application(client_max_size=16 * 1024 * 1024)
-    app.add_routes(api.routes(web) + ManageApi(api, bridge.discord.refusals).routes(web) + [web.get("/healthz", lambda r: web.Response(text="ok")),
+    app.add_routes(api.routes(web) + [web.get("/healthz", lambda r: web.Response(text="ok")),
                     web.put("/_matrix/app/v1/transactions/{txn}", txn),
                     web.get("/_matrix/app/v1/users/{u}", not_ours),
                     web.get("/_matrix/app/v1/rooms/{r}", not_ours)])
