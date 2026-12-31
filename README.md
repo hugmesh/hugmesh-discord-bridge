@@ -35,6 +35,7 @@ What it does not do:
 - **Large files:** up to 20 MB are copied from Discord to Matrix and up to 10 MB the other way. A larger one from
   Discord becomes a link, and one from Matrix is named (`[sent a video: party.mp4]`). The bot needs the
   **Attach Files** permission on Discord.
+- **Moving PNG pictures** go to Discord as a GIF, because Discord shows only their first picture.
 - **Animated Lottie stickers** (Discord's own packs) are named, because they are scripts and not pictures.
 - **Deleting for the other side:** deleting removes the copy of a message only from where the message was
   written. A Matrix moderator cannot delete a Discord member's message, or the other way round.
