@@ -5,7 +5,7 @@ import collections
 import hmac
 import sys
 
-from . import files, relay
+from . import files, moving, relay
 from .links import LinkStore
 from .pairs import Pairs
 from .people import BANNED, People, Tags
@@ -241,7 +241,7 @@ class Bridge:
                 what, name, caption = carried
                 data = await self.matrix.fetch(c.get("url"))
                 if data:
-                    file = (name or "file", data)
+                    file = await asyncio.to_thread(moving.for_discord, name or "file", data, files.DISCORD_MAX)
                 text = await self._say(room, sender, caption if file else f"[sent {files.SPOKEN[what]}: {name or 'no name'}] {caption}".strip())
             else:
                 text = await self._text(room, sender, c, bool(reply))
