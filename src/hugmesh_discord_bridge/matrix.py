@@ -1,10 +1,12 @@
 """The bridge's calls to the homeserver, made as its own appservice user."""
+import asyncio
 import sys
 import time
 import urllib.parse
 import uuid
 
 NAME_TTL = 600
+RETRY_AFTER = (1, 4, 10)     # seconds between tries when the homeserver fails or is restarting
 
 
 def _q(s):
@@ -37,7 +39,13 @@ class Matrix:
         return data.get("user_id") if status == 200 else None
 
     async def _put_event(self, what, path, body):
-        status, data = await self.call("PUT", f"{path}/{uuid.uuid4().hex}", body)
+        path = f"{path}/{uuid.uuid4().hex}"      # the same id at every try, so the homeserver never posts it twice
+        status, data = await self.call("PUT", path, body)
+        for wait in RETRY_AFTER:
+            if 0 < status < 500:
+                break
+            await asyncio.sleep(wait)
+            status, data = await self.call("PUT", path, body)
         if status != 200:
             print(f"hugmesh-discord-bridge: matrix {what} failed: HTTP {status} {data.get('errcode', '')}", file=sys.stderr)
         return data.get("event_id") if status == 200 else None
