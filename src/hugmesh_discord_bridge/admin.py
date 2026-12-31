@@ -12,10 +12,9 @@ from .links import LinkError
 TEXT = ("text", "news")
 ID = re.compile(r"[0-9]{1,20}", re.ASCII)
 
-# What the bot needs in a server: View Channels (1 << 10), Send Messages (1 << 11),
-# Attach Files (1 << 15), Read Message History (1 << 16).
+# What the bot needs in a server: View Channels (1 << 10), Send Messages (1 << 11), Read Message History (1 << 16).
 # Nothing more, so a server owner who adds it grants no moderation or admin power.
-INVITE_PERMISSIONS = (1 << 10) | (1 << 11) | (1 << 15) | (1 << 16)
+INVITE_PERMISSIONS = (1 << 10) | (1 << 11) | (1 << 16)
 
 
 def invite_url(application_id):

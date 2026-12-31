@@ -5,16 +5,8 @@ import time
 import urllib.parse
 import uuid
 
-from . import files
-
 NAME_TTL = 600
-FILE_TIMEOUT = 25           # seconds for one file; the homeserver waits 35 for an answer
 RETRY_AFTER = (1, 4, 10)     # seconds between tries when the homeserver fails or is restarting
-
-
-def _file_time():
-    import aiohttp
-    return aiohttp.ClientTimeout(total=FILE_TIMEOUT)
 
 
 def _q(s):
@@ -58,52 +50,8 @@ class Matrix:
             print(f"hugmesh-discord-bridge: matrix {what} failed: HTTP {status} {data.get('errcode', '')}", file=sys.stderr)
         return data.get("event_id") if status == 200 else None
 
-    async def send(self, room, content, kind="m.room.message"):
-        return await self._put_event("send", f"/rooms/{_q(room)}/send/{_q(kind)}", content)
-
-    async def _read(self, url, limit, **kw):
-        """A file's bytes; None when it is missing or larger than the limit."""
-        async with self.http.get(url, timeout=_file_time(), **kw) as r:
-            if r.status != 200:
-                raise ValueError(f"HTTP {r.status}")
-            data = bytearray()
-            async for part in r.content.iter_chunked(1 << 16):
-                data += part
-                if len(data) > limit:
-                    raise ValueError("too large")
-            return bytes(data)
-
-    def _auth(self):
-        return {"Authorization": f"Bearer {self.s.matrix_as_token}"}
-
-    async def copy_in(self, f):
-        """Copy a Discord file to the homeserver. Returns its mxc address, or None when that did not work."""
-        if f.size > files.MATRIX_MAX:
-            return None
-        try:
-            data = await self._read(f.url, files.MATRIX_MAX)
-            async with self.http.post(f"{self.s.matrix_homeserver}/_matrix/media/v3/upload", data=data,
-                                      params={"filename": f.name}, timeout=_file_time(),
-                                      headers={**self._auth(), "Content-Type": f.mimetype or "application/octet-stream"}) as r:
-                mxc = (await r.json(content_type=None)).get("content_uri") if r.status == 200 else None
-                if not files.mxc_parts(mxc):
-                    raise ValueError(f"upload: HTTP {r.status}")
-                return mxc
-        except Exception as e:
-            print(f"hugmesh-discord-bridge: a Discord file was not copied: {type(e).__name__}: {e}", file=sys.stderr)
-            return None
-
-    async def fetch(self, mxc):
-        """A Matrix file's bytes for Discord, or None: no address (encrypted), too large, or not there."""
-        parts = files.mxc_parts(mxc)
-        if not parts:
-            return None
-        try:
-            return await self._read(f"{self.s.matrix_homeserver}/_matrix/client/v1/media/download/{_q(parts[0])}/{_q(parts[1])}",
-                                    files.DISCORD_MAX, headers=self._auth())
-        except Exception as e:
-            print(f"hugmesh-discord-bridge: a Matrix file was not copied: {type(e).__name__}: {e}", file=sys.stderr)
-            return None
+    async def send(self, room, content):
+        return await self._put_event("send", f"/rooms/{_q(room)}/send/m.room.message", content)
 
     async def redact(self, room, event_id):
         return await self._put_event("redact", f"/rooms/{_q(room)}/redact/{_q(event_id)}",

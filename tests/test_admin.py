@@ -67,7 +67,7 @@ class InviteTest(unittest.TestCase):
         res = call(r, "GET", "/admin/v1/servers", Req())
         self.assertEqual(res.status, 200)
         self.assertEqual(res.body["invite_url"], "https://discord.com/oauth2/authorize?client_id=987654321098765432"
-                                                 "&scope=bot&permissions=101376")
+                                                 "&scope=bot&permissions=68608")
 
     def test_no_invite_before_the_bot_has_signed_in(self):
         _, r = api(app_id=None)
@@ -75,8 +75,8 @@ class InviteTest(unittest.TestCase):
         self.assertEqual(res.status, 200)
         self.assertIsNone(res.body["invite_url"])
 
-    def test_permissions_are_view_send_files_and_history_only(self):
-        self.assertEqual(admin.INVITE_PERMISSIONS, 1024 | 2048 | 32768 | 65536)
+    def test_permissions_are_view_send_and_history_only(self):
+        self.assertEqual(admin.INVITE_PERMISSIONS, 1024 | 2048 | 65536)
         self.assertIsNone(admin.invite_url(0))
 
 

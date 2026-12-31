@@ -1,14 +1,12 @@
 """Entry point: the Discord client and the Matrix appservice listener, joined by Bridge."""
 import asyncio
 import dataclasses
-import io
 import os
 import sys
 
 from . import config
 from .admin import AdminApi
 from .bridge import Bridge
-from .files import File
 from .links import LinkStore
 from .matrix import Matrix
 from .pairs import Pairs
@@ -61,23 +59,14 @@ class Discord:
             print(f"hugmesh-discord-bridge: discord channel {channel_id} not visible", file=sys.stderr)
         return ch
 
-    async def send(self, channel_id, text, reply_to=None, file=None):
+    async def send(self, channel_id, text, reply_to=None):
         ch = self._channel(channel_id)
         if ch is None:
             return None
         ref = None
         if reply_to:
             ref = self.lib.MessageReference(message_id=reply_to, channel_id=channel_id, fail_if_not_exists=False)
-        more = {"file": self.lib.File(io.BytesIO(file[1]), filename=file[0])} if file else {}
-        try:
-            return (await ch.send(text, reference=ref, mention_author=False, allowed_mentions=self.quiet, **more)).id
-        except self.lib.HTTPException as e:
-            if not file:
-                raise
-            # No right to attach files here, or too large for this server: the words still go.
-            print(f"hugmesh-discord-bridge: Discord refused a file: {e.status} {e.code}", file=sys.stderr)
-            return (await ch.send(f"{text} [sent a file: {file[0]}]"[:2000], reference=ref, mention_author=False,
-                                  allowed_mentions=self.quiet)).id
+        return (await ch.send(text, reference=ref, mention_author=False, allowed_mentions=self.quiet)).id
 
     async def is_member(self, guild, user_id):
         """Asks Discord itself, so it needs no member list. Someone who has not accepted the server's rules yet
@@ -133,15 +122,6 @@ def web_app(s, bridge, client):
     return app
 
 
-def files_of(m):
-    """A Discord message's attachments and stickers. A Lottie sticker is a script, not a picture: only its name."""
-    kinds = {"png": "image/png", "apng": "image/png", "gif": "image/gif"}
-    return ([File(a.filename, a.url, a.size, (a.content_type or "").split(";")[0], a.width, a.height,
-                  spoiler=a.is_spoiler()) for a in m.attachments]
-            + [File(s.name, s.url if s.format.name in kinds else "", mimetype=kinds.get(s.format.name, ""), sticker=True)
-               for s in m.stickers])
-
-
 def make_client(get_bridge):
     import discord
 
@@ -160,7 +140,7 @@ def make_client(get_bridge):
     @client.event
     async def on_message(m):
         await get_bridge().on_discord_message(m.channel.id, m.author.display_name, m.author.bot, m.content,
-                                              files_of(m), m.id,
+                                              [a.url for a in m.attachments], m.id,
                                               m.reference.message_id if m.reference else None)
 
     @client.event
@@ -168,7 +148,7 @@ def make_client(get_bridge):
         m = p.message
         if m.edited_at and not m.author.bot:    # without edited_at it is only a link preview being added
             await get_bridge().on_discord_edit(p.channel_id, p.message_id, m.author.display_name, m.content,
-                                               files_of(m))
+                                               [a.url for a in m.attachments])
 
     @client.event
     async def on_raw_message_delete(p):
