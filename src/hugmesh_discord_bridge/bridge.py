@@ -239,7 +239,7 @@ class Bridge:
             file, carried = None, files.from_matrix(kind, c)
             if carried:
                 what, name, caption = carried
-                data = await self.matrix.fetch(c.get("url"))
+                data = await self.matrix.fetch(files.address(c))
                 if data:
                     file = await asyncio.to_thread(moving.for_discord, name or "file", data, files.DISCORD_MAX)
                 text = await self._say(room, sender, caption if file else f"[sent {files.SPOKEN[what]}: {name or 'no name'}] {caption}".strip())
