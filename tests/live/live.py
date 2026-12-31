@@ -4,10 +4,13 @@ import itertools
 import types
 
 import aiohttp
+from aiohttp import web
 from hugmesh_discord_bridge import __main__ as entry, config
+from hugmesh_discord_bridge.files import File
 
 HS, ADMIN, CH = "http://tuwunel:8008", "a" * 32, 123456789012345678
 ids = itertools.count(10**17)
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6364f8cf500f00030601805a347d6b0000000049454e44ae426082")
 
 
 class Guild(types.SimpleNamespace):
@@ -27,8 +30,10 @@ class Partial:
 class Channel:
     def __init__(self, i, guild): self.id, self.name, self.type, self.guild, self.log = i, "general", "text", guild, []
     def get_partial_message(self, i): return Partial(self, i)
-    async def send(self, text, reference=None, mention_author=None, allowed_mentions=None):
-        i = next(ids); self.log.append(("send", i, text, reference.message_id if reference else None))
+    async def send(self, text, reference=None, mention_author=None, allowed_mentions=None, file=None):
+        i = next(ids)
+        if file: self.log.append(("file", file.filename, file.fp.read()))
+        self.log.append(("send", i, text, reference.message_id if reference else None))
         return types.SimpleNamespace(id=i)
 
 
@@ -114,6 +119,31 @@ async def main():
         assert await bridge.on_discord_delete(CH, [7]) == 1
         async def gone(): return (await cs("GET", f"/rooms/{rid}/event/{o['event_id']}"))[1].get("content") == {}
         await until("Discord deletion empties the Matrix message", gone)
+
+        cdn = web.Application()                      # stands in for Discord's file server
+        cdn.add_routes([web.get("/cat.png", lambda r: web.Response(body=PNG, content_type="image/png"))])
+        runner = web.AppRunner(cdn); await runner.setup(); await web.TCPSite(runner, "127.0.0.1", 9009).start()
+        cat = "http://127.0.0.1:9009/cat.png"
+        assert await bridge.on_discord_message(CH, "bob", False, "", [File("cat.png", cat, len(PNG), "image/png", 1, 1),
+                                               File("Wave", cat, mimetype="image/png", sticker=True)], 9)
+        async def shown(kind, **c):
+            return next((e for e in await events() if e["type"] == kind and all(e["content"].get(k) == v for k, v in c.items())), None)
+        async def bytes_of(e):
+            u = e["content"]["url"].removeprefix("mxc://")
+            async with h.get(f"{HS}/_matrix/client/v1/media/download/{u}", headers={"Authorization": f"Bearer {tok}"}) as r: return await r.read()
+        img = await until("a Discord picture reaches Matrix", lambda: shown("m.room.message", msgtype="m.image"))
+        stk = await until("a Discord sticker is a Matrix sticker", lambda: shown("m.sticker", body="Wave"))
+        assert await bytes_of(img) == PNG and await bytes_of(stk) == PNG; print("ok   both have the same bytes as on Discord")
+        assert await bridge.on_discord_delete(CH, [9]) == 1
+        async def no_files(): return all([(await cs("GET", f"/rooms/{rid}/event/{e['event_id']}"))[1].get("content") == {} for e in (img, stk)])
+        await until("deleting on Discord removes the picture and the sticker", no_files)
+        async with h.post(f"{HS}/_matrix/media/v3/upload", data=PNG, params={"filename": "dog.png"},
+                          headers={"Authorization": f"Bearer {tok}", "Content-Type": "image/png"}) as r: dog = (await r.json())["content_uri"]
+        await say(rid, "dog.png", msgtype="m.image", url=dog)
+        await until("a Matrix picture reaches Discord", lambda: ("file", "dog.png", PNG) in log)
+        st, _ = await cs("PUT", f"/rooms/{rid}/send/m.sticker/s1", {"body": "Party", "url": dog, "info": {"mimetype": "image/png"}}); assert st == 200
+        await until("a Matrix sticker reaches Discord", lambda: ("file", "Party.png", PNG) in log)
+        await runner.cleanup()
         count = len(log); await asyncio.sleep(1.5)
         assert len(log) == count, log[count:]; print("ok   nothing the bridge posted came back to Discord")
 
