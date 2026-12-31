@@ -6,8 +6,10 @@ whether a person is a member of a server, and posts one message as the bot. It n
 import hmac
 import re
 import sys
+import time
 
 from .links import LinkError
+from .pairs import Pairs
 
 TEXT = ("text", "news")
 ID = re.compile(r"[0-9]{1,20}", re.ASCII)
@@ -16,6 +18,8 @@ ID = re.compile(r"[0-9]{1,20}", re.ASCII)
 # Attach Files (1 << 15), Read Message History (1 << 16).
 # Nothing more, so a server owner who adds it grants no moderation or admin power.
 INVITE_PERMISSIONS = (1 << 10) | (1 << 11) | (1 << 15) | (1 << 16)
+
+ANNOUNCE_EVERY = 24 * 3600
 
 
 def invite_url(application_id):
@@ -39,13 +43,19 @@ def _text_channels(guild):
 
 class AdminApi:
     def __init__(self, token, links, guilds, application_id=lambda: None, enter=None, room_state=None, bot_user=None,
-                 is_member=None, say=None, rooms=None):
+                 is_member=None, say=None, rooms=None, left=None, pairs=None):
         """enter(room) is a coroutine that puts the bot in the room; room_state maps a room to how that went.
         is_member(server, user) and say(channel_id, text) are coroutines that ask and tell Discord. rooms() is a
-        coroutine: the Matrix rooms the bridge can see, or None when the homeserver did not answer."""
-        self.is_member, self.say, self.rooms = is_member, say, rooms
+        coroutine: the Matrix rooms the bridge can see, or None when the homeserver did not answer. left(room) is a
+        coroutine for a room that is not bridged any more."""
+        self.is_member, self.say, self.rooms, self.left = is_member, say, rooms, left
+        self.pairs = pairs if pairs is not None else Pairs()
         self.enter, self.room_state, self.bot_user = enter, room_state if room_state is not None else {}, bot_user
         self.token, self.links, self.guilds, self.application_id = token, links, guilds, application_id
+
+    def cooled(self, cid):
+        """Whether a day has passed since the last announcement in the channel, so that nobody is pestered."""
+        return time.time() - self.pairs.announced(cid) >= ANNOUNCE_EVERY
 
     def ok(self, req):
         h = req.headers.get("Authorization", "")
@@ -112,10 +122,13 @@ class AdminApi:
             if cid not in {int(c["id"]) for g in self.guilds() for c in _text_channels(g)}:
                 return web.json_response({"error": "the bot cannot see that channel; add the bot to the server first"},
                                          status=422)
+            old = self.links.by_channel(cid)
             try:
                 self.links.set(cid, room)
             except LinkError as e:
                 return web.json_response({"error": str(e)}, status=409 if "already" in str(e) else 400)
+            if self.left and old and old.matrix_room_id != room:
+                await self.left(old.matrix_room_id)
             if self.enter:
                 await self.enter(room)
             return web.json_response({"links": self.view()})
@@ -132,9 +145,12 @@ class AdminApi:
             if not self.ok(req):
                 return deny()
             try:
+                old = self.links.by_channel(int(req.match_info["cid"]))
                 self.links.remove(int(req.match_info["cid"]))
             except (ValueError, LinkError) as e:
                 return web.json_response({"error": str(e)}, status=404 if "no such" in str(e) else 400)
+            if self.left:
+                await self.left(old.matrix_room_id)
             return web.json_response({"links": self.view()})
 
         async def member(req):
@@ -164,6 +180,8 @@ class AdminApi:
                 return web.json_response({"error": "text must have 1 to 2000 characters"}, status=400)
             if not self.say or cid not in {int(c["id"]) for g in self.guilds() for c in _text_channels(g)}:
                 return web.json_response({"error": "the bot cannot see that channel"}, status=422)
+            if not self.cooled(cid):
+                return web.json_response({"error": "the bot already posted in that channel today"}, status=429)
             try:
                 sent = await self.say(cid, text.strip())
             except Exception as e:
@@ -172,6 +190,7 @@ class AdminApi:
             if not sent:
                 return web.json_response({"error": "Discord refused the message; the bot may not be allowed to write there"},
                                          status=422)
+            self.pairs.announce(cid, time.time())
             return web.json_response({"posted": True}, status=201)
 
         return [web.get("/admin/v1/servers/{sid}/members/{uid}", member), web.post("/admin/v1/messages", message),

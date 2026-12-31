@@ -7,6 +7,7 @@ import aiohttp
 from aiohttp import web
 from hugmesh_discord_bridge import __main__ as entry, config
 from hugmesh_discord_bridge.files import File
+from hugmesh_discord_bridge.people import Person
 
 HS, ADMIN, CH = "http://tuwunel:8008", "a" * 32, 123456789012345678
 ids = itertools.count(10**17)
@@ -25,12 +26,17 @@ class Partial:
     def __init__(self, ch, i): self.ch, self.i = ch, i
     async def edit(self, content, allowed_mentions): self.ch.log.append(("edit", self.i, content))
     async def delete(self): self.ch.log.append(("delete", self.i))
+    async def add_reaction(self, e): self.ch.log.append(("react", self.i, e))
+    async def remove_reaction(self, e, who): self.ch.log.append(("unreact", self.i, e))
 
 
 class Channel:
     def __init__(self, i, guild): self.id, self.name, self.type, self.guild, self.log = i, "general", "text", guild, []
+    members = [types.SimpleNamespace(id=77, name="nin", display_name="Nin", bot=False)]
     def get_partial_message(self, i): return Partial(self, i)
     async def send(self, text, reference=None, mention_author=None, allowed_mentions=None, file=None):
+        self.tagged = [u.id for u in allowed_mentions.users] if allowed_mentions else []
+        assert not allowed_mentions or not (allowed_mentions.everyone or allowed_mentions.roles or allowed_mentions.replied_user)
         i = next(ids)
         if file: self.log.append(("file", file.filename, file.fp.read()))
         self.log.append(("send", i, text, reference.message_id if reference else None))
@@ -38,7 +44,7 @@ class Channel:
 
 
 class Client:
-    application_id = 42
+    application_id, user = 42, None
     def __init__(self):
         g = Guild(id=1, name="Test Server", channels=[]); self.ch = Channel(CH, g)
         g.channels.append(self.ch); self.guilds = [g]
@@ -143,11 +149,40 @@ async def main():
         await until("a Matrix picture reaches Discord", lambda: ("file", "dog.png", PNG) in log)
         st, _ = await cs("PUT", f"/rooms/{rid}/send/m.sticker/s1", {"body": "Party", "url": dog, "info": {"mimetype": "image/png"}}); assert st == 200
         await until("a Matrix sticker reaches Discord", lambda: ("file", "Party.png", PNG) in log)
+
+        nin, me = Person(77, "Nin", cat), "@discord_77:live.test"
+        async def who(): return set((await cs("GET", f"/rooms/{rid}/joined_members"))[1]["joined"])
+        assert me not in await who(); quiet = len(log)
+        assert await bridge.on_discord_message(CH, "Nin", False, "hi, it is me", message_id=20, author=nin)
+        hi = await until("someone on Discord is a member of the room once they write", lambda: shown("m.room.message", body="hi, it is me"))
+        prof = (await cs("GET", f"/profile/{me}"))[1]
+        assert hi["sender"] == me and me in await who() and prof["displayname"] == "Nin (Discord)" and prof["avatar_url"], (hi, prof)
+        assert len(log) == quiet; print("ok   with their name and picture, and nothing was posted on Discord for it")
+        assert await bridge.on_discord_edit(CH, 20, "Nin", "hi, it is me!")
+        await until("their edit is an edit by them", lambda: rel(0, lambda r: r.get("rel_type") == "m.replace" and r["event_id"] == hi["event_id"]))
+        await say(rid, "thanks, Nin (Discord)", **{"m.mentions": {"user_ids": [me]}})
+        await until("a tag from Matrix notifies that one person", lambda: client.ch.tagged == [77] and log[-1][2].endswith("thanks, <@77>"))
+        st, rx = await cs("PUT", f"/rooms/{rid}/send/m.reaction/x1", {"m.relates_to": {"rel_type": "m.annotation", "event_id": hi["event_id"], "key": "👍"}})
+        await until("a Matrix reaction reaches Discord", lambda: ("react", 20, "👍") in log)
+        await cs("PUT", f"/rooms/{rid}/redact/{rx['event_id']}/r9", {})
+        await until("and is taken back there", lambda: ("unreact", 20, "👍") in log)
+        assert await bridge.on_discord_reaction(CH, 20, "❤️", nin, True)
+        r = await until("a Discord reaction reaches Matrix", lambda: shown("m.reaction"))
+        assert r["sender"] == me and r["content"]["m.relates_to"]["key"] == "❤️", r
+        assert await bridge.on_discord_reaction(CH, 20, "❤️", nin, False)
+        await cs("POST", f"/rooms/{rid}/ban", {"user_id": me})
+        await until("the bridge sees a ban", lambda: not bridge.pairs.in_room(77, rid))
+        assert not await bridge.on_discord_message(CH, "Nin", False, "let me in", message_id=21, author=nin)
+        print("ok   someone banned on Matrix is not relayed")
+        await cs("POST", f"/rooms/{rid}/unban", {"user_id": me})
+        assert await bridge.on_discord_message(CH, "Nin", False, "back", message_id=22, author=nin)
         await runner.cleanup()
         count = len(log); await asyncio.sleep(1.5)
         assert len(log) == count, log[count:]; print("ok   nothing the bridge posted came back to Discord")
 
         assert (await admin("DELETE", f"/links/{CH}"))[0] == 200
+        async def left(): return me not in await who()
+        await until("without the link, people from Discord leave the room", left)
         rid = await room(preset="public_chat")
         st, d = await admin("POST", "/links", {"discord_channel_id": str(CH), "matrix_room_id": rid})
         assert d["links"][0]["room_state"] == "ok", d; print("ok   a public room is entered at once")

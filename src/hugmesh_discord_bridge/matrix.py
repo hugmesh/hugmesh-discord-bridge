@@ -26,12 +26,14 @@ class Matrix:
         self.http, self.s = http, settings
         self._names = {}
 
-    async def call(self, method, path, body=None):
-        """(status, JSON object); status 0 when the homeserver cannot be reached."""
+    async def call(self, method, path, body=None, as_user=None):
+        """(status, JSON object); status 0 when the homeserver cannot be reached. as_user: the bridge's user to act as; "" is
+        nobody, None the bot."""
+        user = self.s.matrix_bot_user if as_user is None else as_user
         try:
             async with self.http.request(method, f"{self.s.matrix_homeserver}/_matrix/client/v3{path}", json=body,
                                          headers={"Authorization": f"Bearer {self.s.matrix_as_token}"},
-                                         params={"user_id": self.s.matrix_bot_user} if self.s.matrix_bot_user else {}) as r:
+                                         params={"user_id": user} if user else {}) as r:
                 try:
                     data = await r.json(content_type=None)
                 except ValueError:
@@ -46,20 +48,20 @@ class Matrix:
         status, data = await self.call("GET", "/account/whoami")
         return data.get("user_id") if status == 200 else None
 
-    async def _put_event(self, what, path, body):
+    async def _put_event(self, what, path, body, as_user=None):
         path = f"{path}/{uuid.uuid4().hex}"      # the same id at every try, so the homeserver never posts it twice
-        status, data = await self.call("PUT", path, body)
+        status, data = await self.call("PUT", path, body, as_user)
         for wait in RETRY_AFTER:
             if 0 < status < 500:
                 break
             await asyncio.sleep(wait)
-            status, data = await self.call("PUT", path, body)
+            status, data = await self.call("PUT", path, body, as_user)
         if status != 200:
             print(f"hugmesh-discord-bridge: matrix {what} failed: HTTP {status} {data.get('errcode', '')}", file=sys.stderr)
         return data.get("event_id") if status == 200 else None
 
-    async def send(self, room, content, kind="m.room.message"):
-        return await self._put_event("send", f"/rooms/{_q(room)}/send/{_q(kind)}", content)
+    async def send(self, room, content, kind="m.room.message", as_user=None):
+        return await self._put_event("send", f"/rooms/{_q(room)}/send/{_q(kind)}", content, as_user)
 
     async def _read(self, url, limit, **kw):
         """A file's bytes; None when it is missing or larger than the limit."""
@@ -105,9 +107,24 @@ class Matrix:
             print(f"hugmesh-discord-bridge: a Matrix file was not copied: {type(e).__name__}: {e}", file=sys.stderr)
             return None
 
-    async def redact(self, room, event_id):
+    async def redact(self, room, event_id, as_user=None):
         return await self._put_event("redact", f"/rooms/{_q(room)}/redact/{_q(event_id)}",
-                                     {"reason": "deleted on Discord"})
+                                     {"reason": "deleted on Discord"}, as_user)
+
+    async def bring(self, room, user):
+        """Put one of the bridge's own users in the room: "ok", "banned", or "no" when the bot may not invite there."""
+        status, _ = await self.call("POST", f"/join/{_q(room)}", {}, user)
+        if status in (0, 200) or status >= 500:
+            return "ok" if status == 200 else "no"
+        _, member = await self.call("GET", f"/rooms/{_q(room)}/state/m.room.member/{_q(user)}")
+        if member.get("membership") == "ban":
+            return "banned"
+        await self.call("POST", f"/rooms/{_q(room)}/invite", {"user_id": user})
+        status, _ = await self.call("POST", f"/join/{_q(room)}", {}, user)
+        return "ok" if status == 200 else "no"
+
+    async def leave(self, room, user):
+        await self.call("POST", f"/rooms/{_q(room)}/leave", {}, user)
 
     async def join(self, room):
         """Enter the room (public, or already invited). Returns what a moderator needs to know:
