@@ -25,15 +25,9 @@ def invite_url(application_id):
             f"&scope=bot&permissions={INVITE_PERMISSIONS}")
 
 
-def _sees(guild, channel):
-    """Whether the bot may look into the channel. Discord also names the ones it may not (as "___hidden___")."""
-    me, allowed = getattr(guild, "me", None), getattr(channel, "permissions_for", None)
-    return allowed(me).view_channel if me and allowed else True
-
-
 def _text_channels(guild):
     return [{"id": str(c.id), "name": c.name} for c in getattr(guild, "channels", [])
-            if str(getattr(c, "type", "")).split(".")[-1] in TEXT and _sees(guild, c)]
+            if str(getattr(c, "type", "")).split(".")[-1] in TEXT]
 
 
 class AdminApi:

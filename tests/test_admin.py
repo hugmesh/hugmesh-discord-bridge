@@ -115,18 +115,6 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(a.links.by_channel(CH).matrix_room_id, "!new:example.org")
         self.assertEqual(put("!x:example.org", 77).status, 422)
 
-    def test_a_channel_the_bot_may_not_see_is_not_offered(self):
-        a, r = api()
-        g = a.guilds()[0]
-        g.me = object()
-        class Hidden(Chan):
-            def permissions_for(self, me): return type("P", (), {"view_channel": self.name != "___hidden___"})
-        g.channels = [Hidden(CH, "general"), Hidden(CH + 1, "___hidden___")]
-        a.guilds = lambda: [g]
-        self.assertEqual([c["name"] for c in call(r, "GET", "/admin/v1/servers", Req()).body["servers"][0]["channels"]], ["general"])
-        self.assertEqual(call(r, "PUT", "/admin/v1/links/{cid}",
-                              Req(match={"cid": str(CH + 1)}, body={"matrix_room_id": ROOM})).status, 422)
-
     def test_a_pinned_bridge_cannot_be_moved(self):
         a, r = api(pinned=(Link(CH, ROOM),))
         res = call(r, "PUT", "/admin/v1/links/{cid}", Req(match={"cid": str(CH)}, body={"matrix_room_id": "!x:example.org"}))
