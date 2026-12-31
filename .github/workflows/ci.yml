@@ -40,6 +40,10 @@ jobs:
         run: |
           if docker run --rm hugmesh-discord-bridge:pr >/tmp/out 2>&1; then echo "::error::started without settings"; exit 1; fi
           grep -q BRIDGE_DISCORD_TOKEN /tmp/out
+      - name: The bridge may write to a new Docker volume on /data
+        run: |
+          docker volume create fresh-data
+          docker run --rm -v fresh-data:/data --entrypoint touch hugmesh-discord-bridge:pr /data/links.json
       - name: Relay both ways through a real homeserver
         if: matrix.machine == 'x86_64'
         run: bash tests/live/run.sh hugmesh-discord-bridge:pr
