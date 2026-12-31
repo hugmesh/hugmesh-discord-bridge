@@ -45,13 +45,20 @@ class LinkStore:
         return channel_id in self._pinned
 
     def add(self, channel_id, room_id):
+        if self.by_channel(channel_id):
+            raise LinkError("that Discord channel is already bridged")
+        return self.set(channel_id, room_id)
+
+    def set(self, channel_id, room_id):
+        """Bridge the channel to this room, in place of the room it had. A refusal leaves the old bridge alone."""
         if not isinstance(channel_id, int) or not 10**14 <= channel_id < 10**26:
             raise LinkError("discord_channel_id must be a Discord channel id")
         if not isinstance(room_id, str) or not ROOM.fullmatch(room_id) or len(room_id) > 255:
             raise LinkError("matrix_room_id must look like !room:server (not #alias)")
-        if self.by_channel(channel_id):
-            raise LinkError("that Discord channel is already bridged")
-        if self.by_room(room_id):
+        if channel_id in self._pinned:
+            raise LinkError("that link is set in the bridge's own settings and cannot be changed here")
+        holder = self.by_room(room_id)
+        if holder and holder.discord_channel_id != channel_id:
             raise LinkError("that Matrix room is already bridged to another channel")
         self._added[channel_id] = Link(channel_id, room_id)
         self._save()
