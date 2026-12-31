@@ -113,7 +113,7 @@ def web_app(s, bridge, client):
 
     api = AdminApi(s.admin_token, bridge.links, lambda: client.guilds, lambda: client.application_id,
                    bridge.enter, bridge.room_state, s.matrix_bot_user,
-                   bridge.discord.is_member, bridge.discord.send, bridge.matrix.rooms)
+                   bridge.discord.is_member, bridge.discord.send)
     app = web.Application(client_max_size=16 * 1024 * 1024)
     app.add_routes(api.routes(web) + [web.get("/healthz", lambda r: web.Response(text="ok")),
                     web.put("/_matrix/app/v1/transactions/{txn}", txn),

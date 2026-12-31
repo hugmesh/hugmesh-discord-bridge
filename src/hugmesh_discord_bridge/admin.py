@@ -1,7 +1,6 @@
 """The bridge's admin API, for the BFF behind the moderator page. Off unless BRIDGE_ADMIN_TOKEN is set; every
 call needs `Authorization: Bearer <that token>`. It lists the servers (guilds) the bot is in with their text
-channels and the link that adds the bot to another server, adds or removes channel <-> room links, lists the
-Matrix rooms the bot can see so that a page can match them to channels by name, says
+channels and the link that adds the bot to another server, adds or removes channel <-> room links, says
 whether a person is a member of a server, and posts one message as the bot. It never returns a secret."""
 import hmac
 import re
@@ -32,11 +31,10 @@ def _text_channels(guild):
 
 class AdminApi:
     def __init__(self, token, links, guilds, application_id=lambda: None, enter=None, room_state=None, bot_user=None,
-                 is_member=None, say=None, rooms=None):
+                 is_member=None, say=None):
         """enter(room) is a coroutine that puts the bot in the room; room_state maps a room to how that went.
-        is_member(server, user) and say(channel_id, text) are coroutines that ask and tell Discord. rooms() is a
-        coroutine: the Matrix rooms the bridge can see, or None when the homeserver did not answer."""
-        self.is_member, self.say, self.rooms = is_member, say, rooms
+        is_member(server, user) and say(channel_id, text) are coroutines that ask and tell Discord."""
+        self.is_member, self.say = is_member, say
         self.enter, self.room_state, self.bot_user = enter, room_state if room_state is not None else {}, bot_user
         self.token, self.links, self.guilds, self.application_id = token, links, guilds, application_id
 
@@ -95,32 +93,6 @@ class AdminApi:
                 await self.enter(body["matrix_room_id"])
             return web.json_response({"links": self.view()}, status=201)
 
-        async def change(req):
-            if not self.ok(req):
-                return deny()
-            try:
-                cid, room = int(req.match_info["cid"]), (await req.json()).get("matrix_room_id")
-            except (ValueError, TypeError, AttributeError):
-                return web.json_response({"error": "the channel must be a number, and the body must name a room"}, status=400)
-            if cid not in {int(c["id"]) for g in self.guilds() for c in _text_channels(g)}:
-                return web.json_response({"error": "the bot cannot see that channel; add the bot to the server first"},
-                                         status=422)
-            try:
-                self.links.set(cid, room)
-            except LinkError as e:
-                return web.json_response({"error": str(e)}, status=409 if "already" in str(e) else 400)
-            if self.enter:
-                await self.enter(room)
-            return web.json_response({"links": self.view()})
-
-        async def rooms(req):
-            if not self.ok(req):
-                return deny()
-            found = await self.rooms() if self.rooms else None
-            if found is None:
-                return web.json_response({"error": "the chat server did not answer"}, status=502)
-            return web.json_response({"rooms": found})
-
         async def remove(req):
             if not self.ok(req):
                 return deny()
@@ -169,5 +141,4 @@ class AdminApi:
 
         return [web.get("/admin/v1/servers/{sid}/members/{uid}", member), web.post("/admin/v1/messages", message),
                 web.get("/admin/v1/servers", guilds), web.get("/admin/v1/links", listing),
-                web.get("/admin/v1/rooms", rooms), web.put("/admin/v1/links/{cid}", change),
                 web.post("/admin/v1/links", add), web.delete("/admin/v1/links/{cid}", remove)]
