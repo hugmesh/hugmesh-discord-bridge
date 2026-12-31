@@ -1,5 +1,6 @@
 import asyncio, os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+from hugmesh_discord_bridge import matrix
 from hugmesh_discord_bridge.matrix import Matrix
 
 
@@ -28,6 +29,30 @@ class RoomsTest(unittest.TestCase):
 
     def test_no_answer_is_not_an_empty_list(self):
         self.assertIsNone(asyncio.run(Fake({"/joined_rooms": (200, {"joined_rooms": []})}).rooms()))
+
+
+class RetryTest(unittest.TestCase):
+    def send(self, *answers):
+        tried = []
+        class M(Matrix):
+            async def call(self, method, path, body=None):
+                tried.append(path)
+                return answers[min(len(tried), len(answers)) - 1]
+        old, matrix.RETRY_AFTER = matrix.RETRY_AFTER, (0, 0, 0)
+        try:
+            return asyncio.run(M(None, None).send("!a:x", {})), tried
+        finally:
+            matrix.RETRY_AFTER = old
+
+    def test_a_failing_homeserver_is_tried_again_with_the_same_id(self):
+        got, tried = self.send((500, {}), (0, {}), (200, {"event_id": "$e"}))
+        self.assertEqual((got, len(tried), len(set(tried))), ("$e", 3, 1))
+
+    def test_a_refusal_is_final_and_retries_end(self):
+        got, tried = self.send((403, {}))
+        self.assertEqual((got, len(tried)), (None, 1))
+        got, tried = self.send((500, {}))
+        self.assertEqual((got, len(tried)), (None, 4))
 
 
 if __name__ == "__main__":
