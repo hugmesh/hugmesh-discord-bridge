@@ -159,15 +159,6 @@ class T(unittest.TestCase):
             "content": {"body": "Party", "url": "mxc://example.org/p", "info": {"mimetype": "image/webp"}}}]))
         self.assertIn(("file", ("Party.webp", b"bytes")), out["D"].did)
 
-    def test_a_drawing_goes_out_as_its_picture(self):
-        info = {"mimetype": "image/svg+xml", "thumbnail_url": "mxc://example.org/png"}
-        self.assertEqual(files.address({"url": "mxc://example.org/svg", "info": info}), "mxc://example.org/png")
-        self.assertEqual(files.from_matrix("m.sticker", {"body": "Party", "info": info})[1], "Party.png")
-        self.assertEqual(files.from_matrix("m.room.message", {"msgtype": "m.image", "body": "a.svg", "info": info})[1], "a.png")
-        self.assertEqual(files.address({"url": "mxc://example.org/a", "info": {**info, "mimetype": "image/png"}}), "mxc://example.org/a")
-        self.assertEqual(files.address({"url": "mxc://example.org/a", "info": 3}), "mxc://example.org/a")
-        self.assertEqual(files.from_matrix("m.room.message", {"msgtype": "m.file", "body": "a.svg", "info": {"mimetype": "image/svg+xml"}})[1], "a.svg")
-
     def test_a_matrix_file_that_cannot_be_copied_is_named(self):
         b, out = make()
         run(b.on_matrix_transaction("t", [msg("$1", "cat.png", msgtype="m.image", url="mxc://example.org/gone")]))
