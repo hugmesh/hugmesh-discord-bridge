@@ -99,10 +99,7 @@ jobs:
           echo "$out"
 
       - name: Unit tests
-        run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install -q -r "$CONTEXT/requirements.txt"
-          "$RUNNER_TEMP/venv/bin/python" -m unittest discover -s tests
+        run: python3 -m unittest discover -s tests
 
   image:
     needs: version
