@@ -26,6 +26,7 @@ class Role:
 class Member:
     def __init__(self, i, name, roles, bot=False):
         self.id, self.name, self.display_name, self.roles, self.bot, self.log = i, name.lower(), name, roles, bot, []
+        self.display_avatar = NS(replace=lambda size, static_format: NS(url=f"https://cdn/{i}?{size}"))
     async def add_roles(self, r, reason): self.log.append(("add", r.id, reason))
     async def remove_roles(self, r, reason):
         if r.name == "refused": raise No()
@@ -64,7 +65,7 @@ class T(unittest.TestCase):
 
     def test_view(self):
         st, v = self.call("GET", "/manage", sid="1")
-        self.assertEqual((st, v["people"]), (200, [{"id": "8", "name": "Nin", "username": "nin", "roles": ["2"]}]))
+        self.assertEqual((st, v["people"]), (200, [{"id": "8", "name": "Nin", "username": "nin", "avatar": "https://cdn/8?256", "roles": ["2"]}]))
         self.assertEqual({r["name"]: (r["assignable"], r["powerful"]) for r in v["roles"]},
                          {"Owner": (False, False), "Bridge": (False, False), "refused": (True, False), "Mod": (True, True), "Artist": (True, False)})
         self.assertIn(f"permissions={admin.INVITE_PERMISSIONS | 268435456 | 16}&guild_id=1", v["grant_url"])

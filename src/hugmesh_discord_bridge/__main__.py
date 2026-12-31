@@ -10,6 +10,7 @@ from .admin import AdminApi
 from .bridge import Bridge
 from .files import File
 from .links import LinkStore
+from .invite import InviteApi
 from .manage import ManageApi
 from .matrix import Matrix
 from .pairs import Pairs
@@ -85,6 +86,13 @@ class Discord:
             print(f"hugmesh-discord-bridge: Discord refused a file: {e.status} {e.code}", file=sys.stderr)
             return (await ch.send(f"{text} [sent a file: {file[0]}]"[:2000], reference=ref, mention_author=False,
                                   allowed_mentions=quiet)).id
+
+    async def account(self, user_id):
+        """Anybody's public Discord profile, on a shared server or not; None when there is no such account."""
+        try:
+            return self.client.get_user(user_id) or await self.client.fetch_user(user_id)
+        except self.lib.NotFound:
+            return None
 
     def members(self, channel_id):
         """[(id, username, shown name)] of the people who can read the channel; empty when Discord does not let the
@@ -162,7 +170,8 @@ def web_app(s, bridge, client):
                    bridge.discord.is_member, bridge.discord.send, bridge.matrix.rooms, bridge.people.empty, bridge.pairs)
     app = web.Application(client_max_size=16 * 1024 * 1024)
     roster = Roster(api, client.get_channel, bridge.people, lambda: getattr(getattr(client, "intents", None), "presences", False))
-    app.add_routes(api.routes(web) + ManageApi(api, bridge.discord.refusals).routes(web) + roster.routes(web) + [web.get("/healthz", lambda r: web.Response(text="ok")),
+    app.add_routes(api.routes(web) + ManageApi(api, bridge.discord.refusals).routes(web) + roster.routes(web)
+                   + InviteApi(api, bridge.discord.account, bridge.discord.refusals).routes(web) + [web.get("/healthz", lambda r: web.Response(text="ok")),
                     web.put("/_matrix/app/v1/transactions/{txn}", txn),
                     web.get("/_matrix/app/v1/users/{u}", not_ours),
                     web.get("/_matrix/app/v1/rooms/{r}", not_ours)])
