@@ -49,6 +49,13 @@ With tuwunel, put the output in a file in its `appservice_dir`.
 Adding a Discord server to a Matrix room is a moderator-and-above action, done from the domain's
 web UI or Studio (not from this repository). This service only acts on links it is configured with.
 
+## Roles and channel settings
+
+Moderators can give and take roles, and set a channel's name, topic and slow mode, from the domain's web UI. The bot
+needs **Manage Roles** and **Manage Channels** on Discord for that; the page has the link that asks the server's owner.
+Discord keeps the bot below its own highest role, only a mesh administrator changes roles that have power over others,
+and every change is in the server's audit log with the name of the person who made it. Nobody gets a message about it.
+
 ## Settings
 
 Secrets also read from `<NAME>_FILE`.
