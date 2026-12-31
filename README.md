@@ -72,7 +72,7 @@ Secrets also read from `<NAME>_FILE`.
 | `BRIDGE_STATE_FILE` | where links added through the API are kept (survive a restart). `messages.db` beside it pairs message ids, never text, so edits and deletions still work after a restart; links from `BRIDGE_LINKS` are pinned and cannot be removed through the API |
 | `BRIDGE_PORT` | health port, default 8080 (`/healthz`) |
 
-The bot needs the Message Content intent. Matrix users can never ping `@everyone`/`@here` on Discord.
+The bot needs the Message Content intent. Two more are optional: Server Members (tag people who have not written yet, and list them) and Presence (show who is online and on which device). Without them those parts are left out. Matrix users can never ping `@everyone`/`@here` on Discord.
 
     python3 -m unittest discover -s tests
     tests/live/run.sh <image>      # needs docker; the image against a real homeserver
