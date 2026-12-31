@@ -121,6 +121,14 @@ async def main():
         rid = await room(preset="public_chat")
         st, d = await admin("POST", "/links", {"discord_channel_id": str(CH), "matrix_room_id": rid})
         assert d["links"][0]["room_state"] == "ok", d; print("ok   a public room is entered at once")
+        hidden = await room(name="Hidden")
+        listed = await room(name="Town Square", preset="public_chat", visibility="public")
+        st, d = await admin("GET", "/rooms"); seen = {r["id"]: r for r in d["rooms"]}
+        assert st == 200 and seen[rid]["joined"] and seen[listed]["name"] == "Town Square" and not seen[listed]["joined"], d
+        assert hidden not in seen, d; print("ok   the room list has the bot's rooms and the public ones, not a private one")
+        st, d = await admin("PUT", f"/links/{CH}", {"matrix_room_id": listed})
+        assert st == 200 and [(l["matrix_room_id"], l["room_state"]) for l in d["links"]] == [(listed, "ok")], d
+        print("ok   a channel moves to another room")
         assert (await admin("DELETE", f"/links/{CH}"))[0] == 200
         rid = await room(preset="public_chat", initial_state=[{"type": "m.room.encryption", "state_key": "", "content": {"algorithm": "m.megolm.v1.aes-sha2"}}])
         st, d = await admin("POST", "/links", {"discord_channel_id": str(CH), "matrix_room_id": rid})

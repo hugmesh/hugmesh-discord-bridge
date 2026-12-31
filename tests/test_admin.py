@@ -26,6 +26,9 @@ class Web:
     def post(path, h): return ("POST", path, h)
 
     @staticmethod
+    def put(path, h): return ("PUT", path, h)
+
+    @staticmethod
     def delete(path, h): return ("DELETE", path, h)
 
 
@@ -97,6 +100,35 @@ class LinksTest(unittest.TestCase):
         res = call(r, "GET", "/admin/v1/servers", Req())
         self.assertEqual(res.body["servers"], [{"id": "1", "name": "My Server",
                                                 "channels": [{"id": str(CH), "name": "general"}]}])
+
+    def test_a_channel_moves_to_another_room_and_a_refusal_keeps_the_old_one(self):
+        a, r = api()
+        put = lambda room, cid=CH: call(r, "PUT", "/admin/v1/links/{cid}",
+                                        Req(match={"cid": str(cid)}, body={"matrix_room_id": room}))
+        self.assertEqual(put(ROOM).body["links"][0]["matrix_room_id"], ROOM)
+        self.assertEqual(put("!new:example.org").status, 200)
+        self.assertEqual([l.matrix_room_id for l in a.links.all()], ["!new:example.org"])
+        self.assertEqual(put("!new:example.org").status, 200)
+        self.assertEqual(put("#alias:example.org").status, 400)
+        a.links._added[99] = Link(99, "!taken:example.org")
+        self.assertEqual(put("!taken:example.org").status, 409)
+        self.assertEqual(a.links.by_channel(CH).matrix_room_id, "!new:example.org")
+        self.assertEqual(put("!x:example.org", 77).status, 422)
+
+    def test_a_pinned_bridge_cannot_be_moved(self):
+        a, r = api(pinned=(Link(CH, ROOM),))
+        res = call(r, "PUT", "/admin/v1/links/{cid}", Req(match={"cid": str(CH)}, body={"matrix_room_id": "!x:example.org"}))
+        self.assertEqual(res.status, 400)
+        self.assertEqual(a.links.by_channel(CH).matrix_room_id, ROOM)
+
+    def test_rooms_or_a_plain_failure(self):
+        a, r = api()
+        async def some(): return [{"id": ROOM, "name": "General", "alias": None, "joined": False}]
+        async def none(): return None
+        a.rooms = some
+        self.assertEqual(call(r, "GET", "/admin/v1/rooms", Req()).body["rooms"][0]["name"], "General")
+        a.rooms = none
+        self.assertEqual(call(r, "GET", "/admin/v1/rooms", Req()).status, 502)
 
     def test_add_then_remove(self):
         _, r = api()

@@ -75,6 +75,29 @@ class Matrix:
     async def room_name(self, room):
         return await self._name(room, f"/rooms/{_q(room)}/state/m.room.name", "name", "Matrix room")
 
+    async def rooms(self):
+        """The rooms a channel can be bridged to by name: those the bot is in and those in the public directory, as
+        [{id, name, alias, joined}]. None when the homeserver did not answer. A private room the bot is not in is not
+        listed: the bridge cannot see it, and must not reveal it."""
+        status, mine = await self.call("GET", "/joined_rooms")
+        status2, public = await self.call("GET", "/publicRooms")
+        if status != 200 or status2 != 200:
+            return None
+        joined = [r for r in mine.get("joined_rooms") or [] if isinstance(r, str)]
+        out = {}
+        for r in public.get("chunk") or []:
+            rid, alias = r.get("room_id"), r.get("canonical_alias")
+            if isinstance(rid, str) and r.get("room_type") != "m.space":
+                name = r.get("name")
+                out[rid] = {"id": rid, "name": name if isinstance(name, str) and name.strip() else alias or rid,
+                            "alias": alias, "joined": rid in joined}
+        for rid in joined:
+            if rid not in out:
+                name = await self._name(rid, f"/rooms/{_q(rid)}/state/m.room.name", "name", "")
+                alias = await self._name((rid, "alias"), f"/rooms/{_q(rid)}/state/m.room.canonical_alias", "alias", "")
+                out[rid] = {"id": rid, "name": name or alias or rid, "alias": alias or None, "joined": True}
+        return sorted(out.values(), key=lambda r: (r["name"].casefold(), r["id"]))
+
     async def display(self, mxid):
         """The person's name with their full id, because a name alone can be anyone's."""
         local = mxid[1:].split(":")[0]

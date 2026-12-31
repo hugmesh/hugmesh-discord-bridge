@@ -25,7 +25,7 @@ class FakeWeb:
         def __init__(self, data, status=200): self.data, self.status = data, status
     @staticmethod
     def json_response(d, status=200): return FakeWeb._R(d, status)
-    get = post = delete = staticmethod(lambda path, h: (path, h))
+    get = post = put = delete = staticmethod(lambda path, h: (path, h))
 
 
 class T(unittest.TestCase):
@@ -71,6 +71,7 @@ class T(unittest.TestCase):
         class W(FakeWeb):
             get = staticmethod(lambda p, h: calls.__setitem__(("GET", p), h) or p)
             post = staticmethod(lambda p, h: calls.__setitem__(("POST", p), h) or p)
+            put = staticmethod(lambda p, h: calls.__setitem__(("PUT", p), h) or p)
             delete = staticmethod(lambda p, h: calls.__setitem__(("DELETE", p), h) or p)
         api.routes(W)
         run = lambda c: asyncio.run(c)

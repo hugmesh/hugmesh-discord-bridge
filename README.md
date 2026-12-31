@@ -63,6 +63,8 @@ With `BRIDGE_ADMIN_TOKEN` set, the bridge serves a small API on its port, for th
 | `POST /admin/v1/messages` `{discord_channel_id, text}` | post one message as the bot, for example the mesh's join link. It pings nobody |
 | `GET /admin/v1/links` | every bridge: channel, server, Matrix room, whether it is pinned, `bot_user`, and `room_state`: `ok`, `invite` (invite `bot_user` to the room; it then enters by itself), `encrypted` or `unreachable` |
 | `POST /admin/v1/links` `{discord_channel_id, matrix_room_id}` | add a bridge. 422 when the bot cannot see the channel, 409 when either side is already bridged |
+| `PUT /admin/v1/links/{discord_channel_id}` `{matrix_room_id}` | bridge the channel to this room, in place of the one it had. A refusal leaves the old bridge as it was |
+| `GET /admin/v1/rooms` | the Matrix rooms a page can offer: `id`, `name`, `alias`, `joined`. These are the rooms the bot is in and the public ones; a private room the bot is not in is never listed. 502 when the homeserver did not answer |
 | `DELETE /admin/v1/links/{discord_channel_id}` | remove a bridge (not a pinned one) |
 
 One channel bridges to one room and the other way round, so a message never fans out or loops. Several servers and
