@@ -53,10 +53,6 @@ web UI or Studio (not from this repository). This service only acts on links it 
 
 Moderators can give and take roles, and set a channel's name, topic and slow mode, from the domain's web UI. The bot
 needs **Manage Roles** and **Manage Channels** on Discord for that; the page has the link that asks the server's owner.
-
-An administrator can also invite one person: `GET /admin/v1/users/{id}` shows a Discord account's public name and picture,
-and `POST /admin/v1/users/{id}/message` writes one personal message. There is no call that writes to several people, and
-the admin BFF allows one message per person.
 Discord keeps the bot below its own highest role, only a mesh administrator changes roles that have power over others,
 and every change is in the server's audit log with the name of the person who made it. Nobody gets a message about it.
 
