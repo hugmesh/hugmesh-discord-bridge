@@ -5,9 +5,7 @@ LABEL org.opencontainers.image.title="hugmesh-discord-bridge" \
       org.opencontainers.image.description="Discord channel to Matrix room bridge bot" \
       org.opencontainers.image.source="https://github.com/hugmesh/hugmesh-discord-bridge" \
       org.opencontainers.image.licenses="Apache-2.0"
-# /data holds the links and message ids. It must exist and belong to the bridge here: a new Docker volume
-# mounted on it takes over its owner, and a root-owned one stops the bridge at start.
-RUN adduser -D -u 10001 bridge && install -d -o bridge -g bridge /data
+RUN adduser -D -u 10001 bridge
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
