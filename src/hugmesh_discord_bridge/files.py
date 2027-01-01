@@ -56,17 +56,6 @@ def mxc_parts(url):
     return m.groups() if m else None
 
 
-def _drawing_with_picture(content):
-    """The picture that comes with a drawing (SVG), which Discord does not show; None for anything else."""
-    info = content.get("info")
-    return info.get("thumbnail_url") if isinstance(info, dict) and info.get("mimetype") == "image/svg+xml" else None
-
-
-def address(content):
-    """Where the file for Discord is."""
-    return _drawing_with_picture(content) or content.get("url")
-
-
 def from_matrix(ev_type, content):
     """(what it is, file name, caption) of a Matrix message that carries a file, else None."""
     k = "m.sticker" if ev_type == "m.sticker" else content.get("msgtype")
@@ -78,8 +67,6 @@ def from_matrix(ev_type, content):
     name = re.sub(r"[\x00-\x1f/\\\\]+", " ", name or body).strip()[:120]
     info = content.get("info")
     ending = _ENDING.get(text(info.get("mimetype")) if isinstance(info, dict) else "", "")
-    if _drawing_with_picture(content):
-        name = (name[:-4] if name.lower().endswith(".svg") else name or "drawing") + ".png"
     if k == "m.sticker" and not name.lower().endswith(ending or ".png"):
         name = (name or "sticker") + (ending or ".png")       # Discord shows it as a picture only with an ending
     return k, name, caption
